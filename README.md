@@ -169,6 +169,7 @@ ok    differential fuzzer, 600 mutants
       | OID name, 83 refused by derx alone, 141 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
 ok    fuzzer: mutant i is a pure function of (seed, i)
+ok    the oracle read the stdin fixture (36 elements, 9 fields)
 ok    stdin arriving one byte at a time reads the same
 ok    harness: agree fails on a differing OBJECT value
 ok    harness: agree fails when both programs refuse the input
@@ -182,10 +183,10 @@ ok    harness: reject fails on a refusal with no diagnostic
 ok    harness: reject fails on exit 2 where it wants exit 1
 ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
-ok    assertions: 337 above this line, the number this file expects
+ok    assertions: 338 above this line, the number this file expects
 ok    elements: 3407 from the fixtures, 9627 from the trust store
 
-339 passed, 0 failed, 0 skipped
+340 passed, 0 failed, 0 skipped
 13034 DER elements compared against openssl asn1parse
 ```
 
@@ -230,7 +231,7 @@ the fixed array gave it nothing to say.
 
 The gate exists because nothing else in the suite can see the property. With
 the `realloc` down to the file's exact size removed from `slurp()`, the whole
-suite reports `339 passed, 0 failed` and `make test-asan` reports the same,
+suite reports `340 passed, 0 failed` and `make test-asan` reports the same,
 while `make overread` fails with `exit 0, no heap-buffer-overflow reported`.
 Both numbers were measured that way, not assumed.
 
@@ -558,7 +559,7 @@ something, that is the safe direction.
   protect, so there is one path rather than two.
 
   Two things that did not move, both measured. With the array put back to
-  `Atv a[256]`, `make test` and `make test-asan` both still report `339
+  `Atv a[256]`, `make test` and `make test-asan` both still report `340
   passed, 0 failed`, and `make overread` is the only thing that fails. And the
   bound itself had never been reached by any input. `MAXATV` is what keeps the
   length of that array off the certificate, and with a counting pass it is the
@@ -672,7 +673,7 @@ in the code. Ten of this one's were:
 9. The fix to item 7 had no gate, so it could be undone silently. `slurp()`
    was corrected on 18 October and the correction was written up here and in
    `PLAN.md`, and nothing has checked it since. Removing the `realloc` leaves
-   the whole suite reporting `339 passed, 0 failed`, under the sanitizers as
+   the whole suite reporting `340 passed, 0 failed`, under the sanitizers as
    well as without them. `make overread` is the only thing that notices, and
    it is a dependency of `make test` rather than a target somebody has to
    remember, because two repositories in this collection had the target and
@@ -726,7 +727,7 @@ somewhere else. The old numbers are worth writing down beside them:
 | `keyUsage` removed from the harness's extension list | `330 agree, 6 declined`, group passed | the list's length is 5, not 6 |
 | the `ext-ku` fixture removed, which is the only `extendedKeyUsage` input anywhere | 477 agree, 6 declined, nothing failed | `extendedKeyUsage: 0 fixture agreements, expected exactly 1` |
 | `subjectKeyIdentifier` stops being decoded | 16 fixtures failed | also the floor, the ceiling and the fixture count |
-| the `realloc` down to the exact file size removed from `slurp()` | `339 passed, 0 failed`, with the sanitizers on | `make overread` fails, `exit 0, no heap-buffer-overflow reported` |
+| the `realloc` down to the exact file size removed from `slurp()` | `340 passed, 0 failed`, with the sanitizers on | `make overread` fails, `exit 0, no heap-buffer-overflow reported` |
 
 The fourth row found a defect in the replacement rather than in `derx`. Once
 the thresholds moved out of the aggregate assertion it was left printing
@@ -771,7 +772,7 @@ every commit and the claim does not.
 
 Three were applied against the attribute array, all killed, and the first
 two are a pair worth reading together. Putting the array back to `Atv a[256]`
-leaves `make test` and `make test-asan` both at `339 passed, 0 failed` with
+leaves `make test` and `make test-asan` both at `340 passed, 0 failed` with
 `make overread` the only thing that fails, which is the same shape as the
 `slurp()` row above: the gate is the only witness. Deleting the `MAXATV`
 bound, which is what keeps the array's length off the certificate now that it

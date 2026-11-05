@@ -128,8 +128,11 @@ read, because everything downstream of it believes it.
    off-by-one that 121 green assertions had not, and an aggregate extension
    count that reported a pass over 155 declines.
 
-Nothing in `t/run.sh` checks `derx` against `derx`, and a missing `openssl`
-exits 2 instead of reporting skips: with no oracle there is no pass to report.
+Nothing in `t/run.sh` checks `derx` against `derx`. That was not true until
+the three stdin assertions were rewritten: each read the same file by name
+and on stdin and compared the two, so a `derx` that printed nothing agreed
+with itself. A missing `openssl` exits 2 instead of reporting skips: with no
+oracle there is no pass to report.
 
 GnuTLS `certtool` is not an oracle here, and two places where it reads the
 same bytes differently are recorded in the README rather than settled: a
@@ -450,6 +453,21 @@ each was found somewhere else in this collection first. They are asked of
       why: the sweeps are the half of the contract openssl cannot judge, so
       they are the one group with no oracle behind them, which is exactly
       where a check with nothing on the other side of it survives.
+- [x] Two empty things compare clean: the three stdin assertions.
+      done: `parse -`, `cert -` and the one-byte-at-a-time pipe each
+      compared derx's output against derx's own output read by name, so the
+      group could only ever say that the two paths agree with each other.
+      Two of the three required the output to be non-empty and the third did
+      not, so the silent stub passed it. All three compare against openssl
+      now, `asn1parse` for the two parse cases and the nine `x509` field
+      lines for `cert`, with one assertion above them requiring the oracle
+      to have produced both. Measured: the silent stub passed one of the
+      three before and fails all three now.
+      why: `tarx` found `diff -r` clean over two empty directories and
+      `zipc` found five assertions passing between two absences. The shape
+      here was milder and had a second edge, a sentence in this file saying
+      nothing compares derx against derx while three assertions did.
+
 
 ### Milestone 2: the extensions that are names only
 

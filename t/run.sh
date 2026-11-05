@@ -1497,31 +1497,48 @@ cli 'unknown subcommand is a usage error'  2 -- frobnicate "$T/h-base.der"
 cli 'unreadable file is not a usage error' 1 -- parse /nonexistent-derx-xyz
 cli 'unreadable file for cert'             1 -- cert  /nonexistent-derx-xyz
 
-# A FILE of "-" is stdin, for either subcommand. Checked by comparing against
-# the same file read by name, which is the only thing that could differ.
-"$D" parse "$T/h-base.der" > "$T/byname.out" 2>&1
-"$D" parse - < "$T/h-base.der" > "$T/bystdin.out" 2>&1
-if [ -s "$T/byname.out" ] && cmp -s "$T/byname.out" "$T/bystdin.out"; then
-	ok 'parse reads stdin when FILE is -'
-else
-	bad 'parse reads stdin when FILE is -' "$(diff "$T/byname.out" "$T/bystdin.out")"
-fi
-"$D" cert "$T/h-base.der" > "$T/byname.out" 2>&1
-"$D" cert - < "$T/h-base.der" > "$T/bystdin.out" 2>&1
-if [ -s "$T/byname.out" ] && cmp -s "$T/byname.out" "$T/bystdin.out"; then
-	ok 'cert reads stdin when FILE is -'
-else
-	bad 'cert reads stdin when FILE is -' "$(diff "$T/byname.out" "$T/bystdin.out")"
-fi
-# Stdin is read with fread in a loop, so a pipe that delivers the file in
-# small pieces must produce the same thing as one that does not.
-dd if="$T/h-base.der" bs=1 2>/dev/null | "$D" parse - > "$T/bypipe.out" 2>&1
-"$D" parse "$T/h-base.der" > "$T/byname.out" 2>&1
-if cmp -s "$T/byname.out" "$T/bypipe.out"; then
-	ok 'stdin arriving one byte at a time reads the same'
-else
+# A FILE of "-" is stdin, for either subcommand. These three used to compare
+# derx's output against derx's output, read by name, which is the one thing
+# this file says nowhere else happens: a program that printed nothing on
+# both paths agreed with itself three times, and the third of them did not
+# even require the output to be non-empty. The oracle judges all three now,
+# which is also the only way the comparison can fail for a reason.
+openssl asn1parse -i -in "$T/h-base.der" -inform DER > "$T/o.stdin" 2>/dev/null
+oracle_fields "$T/h-base.der" > "$T/o.fields"
+if [ "$(wc -l < "$T/o.stdin")" -lt 5 ] || [ "$(wc -l < "$T/o.fields")" -ne 9 ]; then
+	bad 'the oracle read the stdin fixture' \
+	    "asn1parse printed $(wc -l < "$T/o.stdin") lines and x509 $(wc -l < "$T/o.fields") fields"
+	bad 'parse reads stdin when FILE is -' 'no oracle output to compare against'
+	bad 'cert reads stdin when FILE is -' 'no oracle output to compare against'
 	bad 'stdin arriving one byte at a time reads the same' \
-	    "$(diff "$T/byname.out" "$T/bypipe.out")"
+	    'no oracle output to compare against'
+else
+	ok "the oracle read the stdin fixture ($(wc -l < "$T/o.stdin") elements, 9 fields)"
+	"$D" parse - < "$T/h-base.der" > "$T/bystdin.out" 2>&1
+	if cmp -s "$T/o.stdin" "$T/bystdin.out"; then
+		ok 'parse reads stdin when FILE is -'
+	else
+		bad 'parse reads stdin when FILE is -' \
+		    "$(diff "$T/o.stdin" "$T/bystdin.out" | head -14)"
+	fi
+	# h-base.der is the hand-built v1 and carries no extensions, so the
+	# nine field lines are the whole of `derx cert` on it.
+	"$D" cert - < "$T/h-base.der" > "$T/bystdin.out" 2>&1
+	if cmp -s "$T/o.fields" "$T/bystdin.out"; then
+		ok 'cert reads stdin when FILE is -'
+	else
+		bad 'cert reads stdin when FILE is -' \
+		    "$(diff "$T/o.fields" "$T/bystdin.out")"
+	fi
+	# Stdin is read with fread in a loop, so a pipe that delivers the file
+	# one byte at a time must produce the same thing as one that does not.
+	dd if="$T/h-base.der" bs=1 2>/dev/null | "$D" parse - > "$T/bypipe.out" 2>&1
+	if cmp -s "$T/o.stdin" "$T/bypipe.out"; then
+		ok 'stdin arriving one byte at a time reads the same'
+	else
+		bad 'stdin arriving one byte at a time reads the same' \
+		    "$(diff "$T/o.stdin" "$T/bypipe.out" | head -14)"
+	fi
 fi
 
 # ===========================================================================
@@ -1646,9 +1663,9 @@ guard 'sweep fails on a refusal with no diagnostic' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,627 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 337 ]; then
+if [ "$_ran" -ne 338 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 337" \
+	    "$_ran assertions above this line, expected 338" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
