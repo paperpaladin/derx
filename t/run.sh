@@ -1323,22 +1323,48 @@ stricter 'high tag number form used for tag 1'       "$T/s.der"
 # else is a defect: 86 is the sanitizers (see the Makefile -- that number
 # exists because a sanitizer abort otherwise exits 1 and is indistinguishable
 # from a clean refusal), and anything above 128 is death by signal.
-sweep() { # sweep NAME DIR -- run derx over every file, assert status <= 2
-	_n=$1; _dir=$2; _bad=0; _cnt=0; _worst=''
+#
+# Forbidding a status above 2 is all this used to do, and that is a check
+# with nothing on the other side of it: a program that exits 1 for every
+# input, prints nothing and reads none of them passes both sweeps. Measured
+# against a three-line stub: 1,524 inputs, two passes, nothing read.
+#
+# So the outcomes are counted apart and each sweep says what it expects of
+# them. Every refusal has to carry its diagnostic, which is the same
+# requirement `reject` makes and the thing the stub cannot produce; every
+# prefix of a certificate has to be refused, since a file that stops in the
+# middle of an element is one derx cannot read fully; and the corruption
+# sweep has to leave most of its inputs still readable, or it is corrupting
+# the file into something no code path reaches.
+sweep() { # sweep NAME DIR MINREFUSE MINACCEPT -- status <= 2, and the split
+	_n=$1; _dir=$2; _minr=$3; _mina=$4
+	_bad=0; _cnt=0; _ref=0; _acc=0; _mute=0; _worst=''
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
 		_cnt=$((_cnt + 1))
-		"$D" parse "$_f" >/dev/null 2>&1; _s=$?
-		if [ "$_s" -gt 2 ]; then
-			_bad=$((_bad + 1)); _worst="$_f exited $_s"
-		fi
+		"$D" parse "$_f" >/dev/null 2>"$T/s.err"; _s=$?
+		case $_s in
+		0) _acc=$((_acc + 1)) ;;
+		1) _ref=$((_ref + 1))
+		   if ! grep -q '^derx: ' "$T/s.err"; then
+			_mute=$((_mute + 1))
+			[ -n "$_worst" ] || _worst="$_f: exit 1 with no 'derx: ' diagnostic"
+		   fi ;;
+		*) _bad=$((_bad + 1)); _worst="$_f exited $_s" ;;
+		esac
 	done
 	if [ "$_cnt" -lt 2 ]; then
 		bad "$_n" "only $_cnt inputs swept: this assertion is vacuous"
-	elif [ "$_bad" -eq 0 ]; then
-		ok "$_n ($_cnt inputs)"
-	else
+	elif [ "$_bad" -ne 0 ]; then
 		bad "$_n" "$_bad of $_cnt inputs exited above 2" "$_worst"
+	elif [ "$_mute" -ne 0 ]; then
+		bad "$_n" "$_mute of $_ref refusals said nothing on stderr" "$_worst"
+	elif [ "$_ref" -lt "$_minr" ]; then
+		bad "$_n" "$_ref of $_cnt refused, floor $_minr"
+	elif [ "$_acc" -lt "$_mina" ]; then
+		bad "$_n" "$_acc of $_cnt parsed, floor $_mina"
+	else
+		ok "$_n ($_cnt inputs: $_ref refused, $_acc parsed)"
 	fi
 }
 
@@ -1354,7 +1380,11 @@ if [ -f "$full" ]; then
 		head -c "$k" "$full" > "$T/trunc/$k"
 		k=$((k + 1))
 	done
-	sweep "truncation sweep: every prefix of a certificate" "$T/trunc"
+	# Every one of the $size prefixes must be refused: the floor is the
+	# count, not a fraction of it. A prefix of a DER file whose top-level
+	# length covers the whole file is short by construction.
+	sweep "truncation sweep: every prefix of a certificate" "$T/trunc" \
+	      "$size" 0
 else
 	skipt 'truncation sweep' 'no generated certificate to truncate'
 fi
@@ -1374,7 +1404,13 @@ if [ -f "$full" ]; then
 		done
 		k=$((k + 1))
 	done
-	sweep "single-byte corruption sweep: 00 and FF at every offset" "$T/mut"
+	# Measured over five freshly generated certificates: 508 bytes each,
+	# 124 of the 1016 corruptions refused and 892 still parsed, the same
+	# three numbers every time, since the split follows the structure and
+	# not the random key. Both floors are well under what was measured,
+	# because a different openssl would size the certificate differently.
+	sweep "single-byte corruption sweep: 00 and FF at every offset" "$T/mut" \
+	      $((size / 8)) "$size"
 else
 	skipt 'single-byte corruption sweep' 'no generated certificate to corrupt'
 fi
@@ -1554,7 +1590,7 @@ guard 'certexts fails when no extension was compared' \
 	certexts 'probe' "$T/h-base.der"
 # sweep() the same, over a directory with nothing in it.
 mkdir -p "$T/g-empty"
-guard 'sweep fails on an empty directory' sweep 'probe' "$T/g-empty"
+guard 'sweep fails on an empty directory' sweep 'probe' "$T/g-empty" 0 0
 
 # Three checks are about how the program under test behaves rather than about
 # any input, so no file can make them fail: that a refusal carries a
@@ -1582,7 +1618,12 @@ guard 'reject fails on exit 2 where it wants exit 1' \
 # thing that looks at it.
 mkdir -p "$T/g-two"; cp "$T/g-null.der" "$T/g-two/a"; cp "$T/g-null.der" "$T/g-two/b"
 guard 'sweep fails on a status above 2' \
-	with_stub "$T/g-abort" sweep 'probe' "$T/g-two"
+	with_stub "$T/g-abort" sweep 'probe' "$T/g-two" 0 0
+# And on a refusal with nothing on stderr, which is what a stand-in that
+# reads no input looks like from outside. Before this, both sweeps passed
+# against that stub over all 1,524 of their inputs.
+guard 'sweep fails on a refusal with no diagnostic' \
+	with_stub "$T/g-quiet" sweep 'probe' "$T/g-two" 0 0
 
 # ===========================================================================
 # 12. what this file itself ran
@@ -1605,9 +1646,9 @@ guard 'sweep fails on a status above 2' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,627 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 336 ]; then
+if [ "$_ran" -ne 337 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 336" \
+	    "$_ran assertions above this line, expected 337" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

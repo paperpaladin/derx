@@ -424,6 +424,33 @@ file that is itself committed is always one behind.
       `derx.c` that no allocation size reached and the only survivor of the
       buffer sweep.
 
+### Milestone 1b: four shapes found in sibling repositories
+
+Each of the four is a way a suite reports a pass over work it did not do, and
+each was found somewhere else in this collection first. They are asked of
+`derx` here one at a time, and ruling one out counts as answering it.
+
+- [x] A whitelist that forbids without ever requiring: both crash sweeps.
+      done: `sweep()` asserted that nothing exited above 2 and nothing else,
+      so a three-line stand-in exiting 1 with no output passed both sweeps
+      over all 1,524 of their inputs without reading any of them. That is
+      `vtparse`'s shape: the permitted set was right and no case required
+      anything to arrive. It now counts the outcomes apart, requires every
+      refusal to carry its `derx: ` diagnostic, and takes a floor on each
+      class from the caller: all 508 prefixes of a certificate must be
+      refused, and the 1016 single-byte corruptions must leave at least 508
+      still readable. Measured over five freshly generated certificates,
+      the corruption split is 124 refused and 892 parsed every time, the
+      structure rather than the random key deciding it.
+      The diagnostic requirement is watched by a new guard that runs
+      `sweep` against the silent stub and requires it to fail; deleting the
+      requirement turns that guard red and nothing else. The two floors are
+      the kind a passing run cannot see, so both print their measured value
+      beside them.
+      why: the sweeps are the half of the contract openssl cannot judge, so
+      they are the one group with no oracle behind them, which is exactly
+      where a check with nothing on the other side of it survives.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate
