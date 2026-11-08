@@ -1482,11 +1482,31 @@ fi
 # Exit 2 is reserved for "derx was invoked wrongly" and must stay distinct
 # from exit 1, "the input was not DER". A suite that asserted only "nonzero"
 # would not notice the two merging.
+#
+# The status was all this checked, so six cases asserted that something did
+# not happen and nothing that it did: a stand-in exiting 1 with no output
+# passed both of the exit-1 cases. The two statuses have two different
+# messages, and requiring the right one is what keeps them apart in the
+# output as well as in the exit code. Exit 1 must carry a "derx: " line,
+# which is the same requirement reject() makes of every refusal; exit 2 must
+# carry the usage line, since a program told to do something it has no
+# subcommand for has nothing to say about an input it never opened.
 cli() { # cli NAME WANT_STATUS -- ARGS...
 	_n=$1; _w=$2; shift 3
 	"$D" "$@" >/dev/null 2>"$T/c.err"; _s=$?
-	if [ "$_s" -eq "$_w" ]; then ok "$_n"
-	else bad "$_n" "want exit $_w, got $_s" "$(cat "$T/c.err")"; fi
+	if [ "$_s" -ne "$_w" ]; then
+		bad "$_n" "want exit $_w, got $_s" "$(cat "$T/c.err")"; return
+	fi
+	case $_w in
+	1) _pat='^derx: ' ;;
+	2) _pat='^usage: ' ;;
+	*) _pat='' ;;
+	esac
+	if [ -n "$_pat" ] && ! grep -q "$_pat" "$T/c.err"; then
+		bad "$_n" "exit $_w but no line matching $_pat on stderr" \
+		    "$(cat "$T/c.err")"; return
+	fi
+	ok "$_n"
 }
 cli 'no arguments is a usage error'        2 -- 
 cli 'one argument is a usage error'        2 -- parse
@@ -1641,6 +1661,13 @@ guard 'sweep fails on a status above 2' \
 # against that stub over all 1,524 of their inputs.
 guard 'sweep fails on a refusal with no diagnostic' \
 	with_stub "$T/g-quiet" sweep 'probe' "$T/g-two" 0 0
+# cli() the same, in both directions. The quiet stub has the status the
+# unreadable-file cases want and says nothing; the exit-2 stub has the
+# status the usage cases want and prints a refusal instead of a usage line.
+guard 'cli fails when exit 1 carries no diagnostic' \
+	with_stub "$T/g-quiet" cli 'probe' 1 -- parse "$T/g-null.der"
+guard 'cli fails when exit 2 carries no usage line' \
+	with_stub "$T/g-exit2" cli 'probe' 2 -- parse "$T/g-null.der"
 
 # ===========================================================================
 # 12. what this file itself ran
@@ -1663,9 +1690,9 @@ guard 'sweep fails on a refusal with no diagnostic' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,627 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 338 ]; then
+if [ "$_ran" -ne 340 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 338" \
+	    "$_ran assertions above this line, expected 340" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

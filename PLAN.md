@@ -468,6 +468,21 @@ each was found somewhere else in this collection first. They are asked of
       here was milder and had a second edge, a sentence in this file saying
       nothing compares derx against derx while three assertions did.
 
+- [x] A skip counted as a pass: the six command-line cases.
+      done: `cli()` compared the exit status and nothing else, so each of
+      its six cases asserted that something had not happened and nothing
+      that it had. The two statuses carry two different messages and now
+      each case requires its own: exit 1 a `derx: ` line, which is what
+      `reject()` already demands of every refusal, and exit 2 the usage
+      line, since a program told to run a subcommand it does not have has
+      nothing to say about a file it never opened. Two guards watch it, one
+      per direction, against the stubs that were already here: deleting the
+      requirement turns both red. The silent stub passed two of the six
+      before and fails all six now.
+      why: `cc` found a three-line stand-in passing 28 of its 423 cases,
+      every refusal case that never required a diagnostic. Here it was two
+      of six, and the exit-2 half had the same gap in the other direction.
+
 
 ### Milestone 2: the extensions that are names only
 
