@@ -508,6 +508,26 @@ oracle_ext() { # oracle_ext FILE SHORTNAME
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
        authorityKeyIdentifier subjectAltName'
 
+# Whether a decline is one anything here has named. oracle_ext returned 0 for
+# these, which means openssl rendered the whole value on one line, so the
+# `ext=` format can hold it and a "?" is derx having no decoder for something
+# it claims to decode. Exactly one such gap is named in the repository: a
+# subjectAltName carrying a directoryName, which PLAN.md's milestone 2 has as
+# an item and the README as a gap. It is recognised by what openssl printed,
+# not by how many of them arrive.
+#
+# The declines used to be judged by a ceiling instead, and a ceiling is slack a
+# defect can sit in: authorityKeyIdentifier's was $ncert/10, 14 here, against 5
+# measured, so nine more declines could arrive without failing anything, and
+# its agreement floor of 14 would still be clear at 20 of the 29. A count being
+# under a bound says nothing about what the items are.
+named_decline() { # named_decline SHORTNAME ORACLE_VALUE
+	case $1 in
+	subjectAltName) case $2 in *DirName:*) return 0 ;; esac ;;
+	esac
+	return 1
+}
+
 # Counted per extension, because one total over six of them cannot tell an
 # extension carried by every certificate from one carried by none. It was
 # hiding exactly that: extendedKeyUsage appears in 0 of the 150 certificates
@@ -519,7 +539,7 @@ EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
 # generated and hand-built fixtures are inputs this file builds, so their
 # counts are fixed and asserted as equalities. The trust store is not ours,
 # so each extension gets a floor that scales with $ncert.
-for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dc_$_sn=0"; done
+for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dc_$_sn=0 dn_$_sn=0"; done
 
 # certexts NAME FILE -- every supported extension the file carries must match
 # openssl exactly. Used on the generated fixtures, where declining to decode
@@ -1076,8 +1096,19 @@ if [ "$ncert" -ge 100 ]; then
 				eval "ag_$sn=\$((ag_$sn + 1))"
 			else
 				case $d in
-				*:'?') edecline=$((edecline + 1))
-				   eval "dc_$sn=\$((dc_$sn + 1))" ;;
+				*:'?')
+				   # Classified rather than counted: openssl
+				   # rendered this value on one line, so see
+				   # named_decline above for which declines
+				   # anything here has named.
+				   ov=${o#*:}; ov=${ov#*:}
+				   if named_decline "$sn" "$ov"; then
+					edecline=$((edecline + 1))
+					eval "dn_$sn=\$((dn_$sn + 1))"
+				   else
+					ewrong=$((ewrong + 1))
+					[ -n "$efirst" ] || efirst="$f $sn: derx answered ? where openssl printed the value on one line: [ext=$o]"
+				   fi ;;
 				*) ewrong=$((ewrong + 1))
 				   [ -n "$efirst" ] || efirst="$f $sn: oracle [ext=$o] derx [$d]" ;;
 				esac
@@ -1113,23 +1144,31 @@ fi
 # this suite is the single generated leaf fixture. The aggregate 477 said
 # nothing about that and could not have.
 #
-# Measured over the 150 certificates in /etc/ssl/certs and the 22 fixtures
-# that carry a supported extension:
+# Measured over the 148 certificates in /etc/ssl/certs on this machine and the
+# 22 fixtures that carry a supported extension. The store's own size moves, so
+# the agreement figures move with it:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            150        0     1.000  ncert*4/5        16
-#   keyUsage                    147        0     0.980  ncert*4/5         6
+#   basicConstraints            148        0     1.000  ncert*4/5        16
+#   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        149        0     0.993  ncert*4/5        16
-#   authorityKeyIdentifier       29        5     0.193  ncert/10         16
-#   subjectAltName                2        1     0.013  1                 1
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        16
+#   authorityKeyIdentifier       29        5     0.196  ncert/10         16
+#   subjectAltName                2        1     0.014  1                 1
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
-# 100 certificates, and a floor of 150 would call a thinned store a broken
+# 100 certificates, and a floor of 148 would call a thinned store a broken
 # derx. 4/5 of ncert sits under the lowest of the three near-universal rates
 # (0.980) with room for a store carrying a few more exceptions than this one;
 # ncert/10 is half the measured authorityKeyIdentifier rate.
+#
+# The declines have no ceiling. They had one, and it was slack: 14 permitted
+# against 5 measured for authorityKeyIdentifier, so nine real declines could
+# arrive and fail nothing, with the agreement floor of 14 still clear at 20 of
+# the 29. Each decline is now either excused by openssl needing more than one
+# line for the value or matched by a gap this repository names, and any other
+# decline is a disagreement. Which it is depends on the item, not on a count.
 #
 # subjectAltName's floor is 1, the honest minimum: below 1 the extension is
 # not exercised by this group at all. Its 2 agreements are the whole of its
@@ -1170,7 +1209,8 @@ if [ "$enames" -ne 6 ]; then
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
-	eval "a=\$ag_$sn; d=\$dc_$sn; x=\$fx_$sn; e=\$fxexp_$sn"
+	eval "a=\$ag_$sn; dc=\$dc_$sn; dn=\$dn_$sn; x=\$fx_$sn; e=\$fxexp_$sn"
+	d=$((dc + dn))
 	# The fixture equality is checked either way; the trust-store floors
 	# only when the trust-store group ran at all. Without this, an absent
 	# /etc/ssl/certs would report six floor failures underneath the one
@@ -1187,26 +1227,21 @@ $sn: $x fixture agreements, expected exactly $e"
 	subjectAltName)                                 amin=1 ;;
 	extendedKeyUsage)                               amin=0 ;;
 	esac
-	# Only two of the six can decline at all. authorityKeyIdentifier's
-	# issuer-name-and-serial form and a subjectAltName carrying a
-	# directoryName are values openssl prints on several lines and this
-	# one-line format cannot hold, so "?" is the right answer and is
-	# counted. The other four have no such form: a "?" from any of them is
-	# derx failing to decode something it claims to decode, and exactly
-	# zero is the only acceptable number. The old aggregate ceiling of 20
-	# could not say that -- fourteen keyUsage values quietly turning into
-	# "?" passed it.
-	case $sn in
-	authorityKeyIdentifier) dmax=$((ncert / 10)) ;;
-	subjectAltName)         dmax=$((ncert / 30)) ;;
-	*)                      dmax=0 ;;
-	esac
-	printf '      %-24s trust store: %3d agree, %d declined (floor %d, %d)  fixtures: %d\n' \
-	    "$sn" "$a" "$d" "$amin" "$dmax" "$x"
+	# The declines are split by which thing excused them, and neither
+	# column has a ceiling, because a ceiling is the wrong instrument: an
+	# extra decline is a defect or it is not, and that depends on what the
+	# item is rather than on how many arrived. `multi` is openssl needing
+	# more than one line for the value, which is the oracle's own doing and
+	# needs nothing from derx; `named` is a gap named in this repository and
+	# recognised by what openssl printed. Any other decline was already
+	# counted as a disagreement by the loop above, so the four extensions
+	# with no multi-line form need no ceiling of zero to pin them.
+	printf '      %-24s trust store: %3d agree (floor %d), %d declined: %d multi-line, %d named  fixtures: %d\n' \
+	    "$sn" "$a" "$amin" "$d" "$dc" "$dn" "$x"
+	[ "$d" -eq $((dc + dn)) ] || ebad="$ebad
+$sn: $d declines, of which $dc multi-line and $dn named: the classes do not account for them"
 	[ "$a" -ge "$amin" ] || ebad="$ebad
 $sn: $a agreements over $ncert certificates, floor $amin"
-	[ "$d" -le "$dmax" ] || ebad="$ebad
-$sn: $d declined, ceiling $dmax"
 	[ "$x" -eq "$e" ] || ebad="$ebad
 $sn: $x fixture agreements, expected exactly $e"
 done

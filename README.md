@@ -139,22 +139,22 @@ ok    OID table row 2.5.4.3
 ok    OID table row 2.23.42.7.0
 ok    cert: rsa2048-sha256
 ...
-ok    system trust store: 150 certificates converted to DER
-ok    /etc/ssl/certs: 9627 elements byte-identical to asn1parse
+ok    system trust store: 148 certificates converted to DER
+ok    /etc/ssl/certs: 9484 elements byte-identical to asn1parse
 ok    cert fields: hand-built v1, unknown attribute OID, 16-bit key
 ok    cert fields: T61String byte 0xC1 is Latin-1, not T.61
 ok    cert fields: UTCTime 49 is 2049 and 50 is 1950
 ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
-ok    cert fields: 150 certificates, 9 fields and every extension name
-ok    cert extension values: 483 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 150 agree, 0 declined (floor 120, 0)  fixtures: 16
-      keyUsage                 trust store: 147 agree, 0 declined (floor 120, 0)  fixtures: 7
-      extendedKeyUsage         trust store:   0 agree, 0 declined (floor 0, 0)  fixtures: 1
-      subjectKeyIdentifier     trust store: 149 agree, 0 declined (floor 120, 0)  fixtures: 16
-      authorityKeyIdentifier   trust store:  29 agree, 5 declined (floor 15, 15)  fixtures: 16
-      subjectAltName           trust store:   2 agree, 1 declined (floor 1, 5)  fixtures: 1
+ok    cert fields: 148 certificates, 9 fields and every extension name
+ok    cert extension values: 477 compared, 0 disagreed with openssl
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 16
+      keyUsage                 trust store: 145 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 7
+      extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 1
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 16
+      authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined: 5 multi-line, 0 named  fixtures: 16
+      subjectAltName           trust store:   2 agree (floor 1), 1 declined: 0 multi-line, 1 named  fixtures: 1
 ok    per-extension counts: six extensions, each above its own floor
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
@@ -165,8 +165,8 @@ ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: 124 refused, 892 parsed)
 ok    differential fuzzer, 600 mutants
-      | fuzz: 371 compared and agreed, 0 mismatched, 5 differed only in an
-      | OID name, 83 refused by derx alone, 141 refused by both, 0 accepted
+      | fuzz: 364 compared and agreed, 0 mismatched, 5 differed only in an
+      | OID name, 93 refused by derx alone, 138 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
 ok    fuzzer: mutant i is a pure function of (seed, i)
 ok    the oracle read the stdin fixture (36 elements, 9 fields)
@@ -186,10 +186,10 @@ ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    assertions: 340 above this line, the number this file expects
-ok    elements: 3407 from the fixtures, 9627 from the trust store
+ok    elements: 3407 from the fixtures, 9484 from the trust store
 
 342 passed, 0 failed, 0 skipped
-13034 DER elements compared against openssl asn1parse
+12891 DER elements compared against openssl asn1parse
 ```
 
 The last sixteen lines are the suite checking itself. Fourteen of them run an
@@ -352,24 +352,27 @@ This is the half of the document that matters.
   certificates here carry one with an issuer name and serial as well, which
   openssl prints on three labelled lines. The one-line-per-extension format has
   nowhere to put them, so the value prints as `?`. Those five are five of the
-  six declines the suite counts, and the suite holds
-  `authorityKeyIdentifier`'s declines under a tenth of the store for that
-  reason rather than letting them disappear into one aggregate.
+  six declines the suite counts, and each is excused by openssl's own output
+  rather than by a count: `openssl x509 -ext authorityKeyIdentifier` needs four
+  lines for them, so the suite knows from the oracle that no one-line answer
+  existed.
 - Subject alternative name covers four of nine GeneralName kinds,
   dNSName, iPAddress, rfc822Name, uniformResourceIdentifier. A directoryName,
   otherName, x400Address, ediPartyName or registeredID anywhere in the list
   makes the whole value print as `?`, deliberately: a partial list of the names
   a certificate is valid for is worse than no list. One corpus certificate has
-  a DirName and is the sixth decline. The other four decoded extensions have no
-  multi-line form at all, so a `?` from any of them is `derx` failing at
-  something it claims to do, and the suite holds each of their decline counts
-  at exactly zero.
+  a DirName and is the sixth decline. It is the one place where openssl renders
+  the whole value on one line and `derx` still answers `?`, so the suite has it
+  as a gap named by what openssl printed: a value containing `DirName:` under
+  `subjectAltName`. A `?` anywhere else that openssl printed on one line fails
+  the run, which is what pins the other four decoded extensions.
 
   These six are declines, not refusals. `derx` still parses the file, still
   prints the extension's name and critical flag, and still agrees with openssl
   about both; it declines only the value. The suite counts them apart from
-  disagreements for that reason, and a disagreement fails the run where a
-  decline is measured against its own ceiling.
+  disagreements for that reason, and each decline has to fall into one of the
+  two classes above: a ceiling on how many arrive would pass a defect that
+  arrives as one more of them, and did.
 - The other extensions are names only. CRL distribution points,
   certificate policies, authority information access, name constraints, policy
   constraints, inhibit anyPolicy, private key usage period, Netscape cert type:
@@ -725,11 +728,22 @@ somewhere else. The old numbers are worth writing down beside them:
 
 | mutation | old suite | now |
 |---|---|---|
-| `keyUsage` declines when its BIT STRING carries two value octets | 475 agree, 8 declined, group passed; killed only by a fixture | `keyUsage: 2 declined, ceiling 0`, and its fixture count 5 against 6 |
+| `keyUsage` declines when its BIT STRING carries two value octets | 475 agree, 8 declined, group passed; killed only by a fixture | two disagreements, each named with its certificate, and its fixture count 5 against 6 |
 | `keyUsage` removed from the harness's extension list | `330 agree, 6 declined`, group passed | the list's length is 5, not 6 |
 | the `ext-ku` fixture removed, which is the only `extendedKeyUsage` input anywhere | 477 agree, 6 declined, nothing failed | `extendedKeyUsage: 0 fixture agreements, expected exactly 1` |
-| `subjectKeyIdentifier` stops being decoded | 16 fixtures failed | also the floor, the ceiling and the fixture count |
+| `subjectKeyIdentifier` stops being decoded | 16 fixtures failed | also the agreement floor, 147 named disagreements and the fixture count |
 | the `realloc` down to the exact file size removed from `slurp()` | `342 passed, 0 failed`, with the sanitizers on | `make overread` fails, `exit 0, no heap-buffer-overflow reported` |
+
+A sixth was applied later, against the decline ceilings those four left in
+place: `print_ext_value` declines an authority key identifier whose
+keyIdentifier starts below `0x30`, which moves four of the 29 trust-store
+agreements to declines. The ceiling was `ncert/10`, 14, so `9 declined` passed
+it, and the agreement floor of 14 was clear at 25. What caught it was the
+fixture count, 15 against 16, and only because one of the sixteen fixtures is
+generated with a fresh key each run and that key's identifier happened to start
+with `0x17`: at a different minute the same defect passes. With each decline
+classified instead, the four certificates are named in the output and the
+ceilings are gone.
 
 The fourth row found a defect in the replacement rather than in `derx`. Once
 the thresholds moved out of the aggregate assertion it was left printing
