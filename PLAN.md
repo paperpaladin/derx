@@ -78,9 +78,9 @@ read, because everything downstream of it believes it.
 
 `/usr/bin/openssl` 3.5.7. Ranked by how little of each I control:
 
-1. The 150 distinct certificates in `/etc/ssl/certs`. Issued by real CAs
-   over twenty-five years, read-only, not mine in any sense. 9,627 elements,
-   byte-identical. They carry things no local generator produces: a T61String
+1. The distinct certificates in `/etc/ssl/certs`, 148 of them on this machine.
+   Issued by real CAs over twenty-five years, read-only, not mine in any
+   sense. 9,484 elements, byte-identical. They carry things no local generator produces: a T61String
    in Entrust's 1999 root, a GeneralizedTime in Certum's 2011 one, OIDs openssl
    itself cannot name, an authority key identifier with a full issuer name and
    serial. This is the group that finds what the fixtures cannot.
@@ -156,7 +156,7 @@ oracle cannot make it one.
   named in the README: a streamed CMS or PKCS#7 blob is unreadable.
 - PEM. A base64 decoder is twenty lines and would blur the contract, which
   is about DER. `openssl x509 -outform DER` exists, and the test harness uses
-  it on 150 files per run.
+  it on 148 files per run.
 - Encoding. `derx` reads. It does not write DER. A round-trip oracle
   against our own reader would be exactly the kind of self-consistency check
   this project is organised against, and the real oracle for an encoder is
@@ -494,7 +494,7 @@ each was found somewhere else in this collection first. They are asked of
       is a change to the output contract and therefore wants its own commit.
 - [ ] The full authority key identifier, with `authorityCertIssuer` and
       `authorityCertSerialNumber`.
-      why: 5 of the 150 certificates here carry one and `derx` declines all
+      why: 5 of the 148 certificates here carry one and `derx` declines all
       five. It also needs the GeneralName renderer that subject alternative
       name already has, so it is cheap once the multi-line form exists.
 - [ ] The remaining five GeneralName kinds, starting with `directoryName`.

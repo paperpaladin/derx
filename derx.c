@@ -1126,7 +1126,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		 * prints as bare hex. With an authorityCertIssuer or serial
 		 * present openssl prints three labelled lines instead, and
 		 * this one-line-per-extension format has nowhere to put them;
-		 * 5 of the 150 certificates on this machine are that shape. */
+		 * 5 of the 148 certificates on this machine are that shape. */
 		if (rd_more(&i) || h.cls != CLS_CONT || h.tag != 0 || h.cons) return 0;
 		put_colon_hex(content(&h, b), h.len);
 		return 1;

@@ -42,8 +42,9 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **13,034 DER elements** compare identically, of which 9,627 come
-from the 150 distinct certificates in `/etc/ssl/certs`.
+Currently **12,891 DER elements** compare identically, of which 9,484 come
+from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
+machine. Both of those move with whatever is installed there.
 
 Those are fixed inputs. `t/fuzz.py` is the same diff against inputs nobody
 chose: it mutates the corpus and runs both programs over every mutant. At the
@@ -75,7 +76,7 @@ be imitating one program's habits.
 
 ### Ranked, least controlled first
 
-1. `/etc/ssl/certs`. 150 real certificates issued by real CAs over
+1. `/etc/ssl/certs`. 148 real certificates issued by real CAs over
    twenty-five years, read-only. They carry encoder habits nothing generated
    locally reproduces: a T61String in Entrust's 1999 root, a GeneralizedTime in
    Certum's 2011 one, OIDs openssl itself cannot name and prints in dotted
@@ -348,7 +349,7 @@ This is the half of the document that matters.
   prints `keybits=-`. For Ed25519 that is not a gap but the honest answer:
   openssl prints `ED25519 Public-Key:` with no bit count, so there is no number
   to agree with, and the suite asserts the absence.
-- Only the keyid-only form of the authority key identifier. Five of the 150
+- Only the keyid-only form of the authority key identifier. Five of the 148
   certificates here carry one with an issuer name and serial as well, which
   openssl prints on three labelled lines. The one-line-per-extension format has
   nowhere to put them, so the value prints as `?`. Those five are five of the
@@ -514,7 +515,7 @@ something, that is the safe direction.
   the one kind described above. That is a real result, not a vacuous one, and
   the numbers that make it not vacuous are the 6,390 mutants that both
   programs parsed and compared. But "no crashes, no disagreements" over this
-  corpus is a weaker statement than it sounds: the corpus is 150 CA
+  corpus is a weaker statement than it sounds: the corpus is 148 CA
   certificates and 70 generated files, all of which `derx` already parses, so
   the mutants are all a short edit distance from something that works.
 - What the fuzzer is checked against is planted defects, and all four
@@ -579,7 +580,7 @@ something, that is the safe direction.
   cross product is not.
 - Six extensions are decoded and one of them has no trust-store coverage at
   all. That sentence was invisible until the group was counted per extension
-  instead of in total. `extendedKeyUsage` appears in 0 of the 150 certificates
+  instead of in total. `extendedKeyUsage` appears in 0 of the 148 certificates
   in `/etc/ssl/certs`, because a CA root does not carry one, and its whole
   coverage anywhere in this suite is the single generated leaf fixture
   `ext-ku`. Deleting that one fixture takes it to zero everywhere, and the old
@@ -595,7 +596,7 @@ something, that is the safe direction.
   The floors are still floors on the trust-store side and not the measured
   numbers, deliberately. The group above accepts a store of as few as 100
   certificates on the stated grounds that a thinned store should still run, and
-  an exact 150 would call a thinned store a broken `derx`. They are fractions
+  an exact 148 would call a thinned store a broken `derx`. They are fractions
   of the store's size: four fifths of it for the three near-universal
   extensions, a tenth for `authorityKeyIdentifier`, 1 for `subjectAltName`,
   which is the honest minimum below which it is not exercised at all. The
@@ -645,7 +646,7 @@ in the code. Ten of this one's were:
    nothing, because every key usage in the corpus has its padding bits already
    zero.
 4. The unique-identifier skip was dead code. Deleting it changed nothing,
-   because RFC 5280 tells CAs not to generate those fields and none of the 150
+   because RFC 5280 tells CAs not to generate those fields and none of the 148
    certificates has one.
 5. `rd_end()`'s trailing-bytes check was dead. Deleting it changed nothing,
    because no fixture had trailing bytes anywhere. Six do now.

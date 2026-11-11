@@ -29,7 +29,7 @@ T=$ROOT/t/tmp
 
 pass=0; fail=0; skip=0; elements=0
 # The trust store's share of $elements, kept apart so the fixtures' share can
-# be asserted on its own: 9,627 of the 10,891 come from /etc/ssl/certs and
+# be asserted on its own: 9,484 of the 12,891 come from /etc/ssl/certs and
 # move with whatever is installed there, where the rest are built here.
 celem=0
 
@@ -380,7 +380,7 @@ if [ -d "$CERTDIR" ]; then
 	done
 fi
 # A loop over an empty glob is the classic silent pass, so the count is an
-# assertion and not a note. 100 is well under the 150 present, so a thinned
+# assertion and not a note. 100 is well under the 148 present, so a thinned
 # trust store still runs; an absent one fails loudly.
 if [ "$ncert" -lt 100 ]; then
 	bad "system trust store has at least 100 certificates" \
@@ -530,7 +530,7 @@ named_decline() { # named_decline SHORTNAME ORACLE_VALUE
 
 # Counted per extension, because one total over six of them cannot tell an
 # extension carried by every certificate from one carried by none. It was
-# hiding exactly that: extendedKeyUsage appears in 0 of the 150 certificates
+# hiding exactly that: extendedKeyUsage appears in 0 of the 148 certificates
 # in the trust store, contributes 0 of the 477 agreements, and nothing in this
 # file said so. Three extensions supply 446 of the 477 between them, so the
 # total tracks those three and absorbs the rest.
@@ -1716,14 +1716,14 @@ guard 'cli fails when exit 2 carries no usage line' \
 # suite can be green at all: every input is either built here or counted as a
 # skip when openssl's generator refuses it, and the trust-store groups add
 # assertions per group rather than per certificate, so a store of 100
-# certificates runs the same assertions as one of 150. Adding an assertion
+# certificates runs the same assertions as one of 148. Adding an assertion
 # means editing the number here, which is the point -- the README quotes it.
 #
-# The element total cannot be a literal the same way, since 9,627 of the
-# 10,891 come from whatever /etc/ssl/certs holds. The fixtures' share can:
+# The element total cannot be a literal the same way, since 9,484 of the
+# 12,891 come from whatever /etc/ssl/certs holds. The fixtures' share can:
 # it is $elements less the trust store's $celem, and a floor on that catches
 # agree() quietly stopping counting, which the total cannot, because the
-# trust store's 9,627 would still clear any floor worth setting.
+# trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
 if [ "$_ran" -ne 340 ]; then
 	bad 'every assertion this file contains ran' \
