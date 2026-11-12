@@ -111,7 +111,7 @@ read, because everything downstream of it believes it.
    multi-valued RDN, SAN/EKU/basicConstraints, plus a PKCS#10 request, a
    PKCS#1 key, a PKCS#8 PrivateKeyInfo, an EC key and bare EC parameters.
    Weaker than 1 because I chose the arguments.
-6. openssl's acceptance of inputs we refuse. Forty-five cases where openssl
+6. openssl's acceptance of inputs we refuse. Forty-seven cases where openssl
    reads what derx will not, 25 of them one tag each in the wrong form. Asserting openssl's exit 0 is what keeps
    "openssl is more permissive here" a measurement, not a claim.
 7. Hand-built DER. The weakest of the openssl-backed groups, because I

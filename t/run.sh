@@ -626,6 +626,11 @@ certfields 'cert fields: hand-built v1, unknown attribute OID, 16-bit key' \
 HC_TIME='17 0d 32 36 30 31 30 31 30 30 30 30 30 30 5a
          17 0d 32 37 30 31 30 31 30 30 30 30 30 30 5a'
 HC_MOD='02 03 00 c1 23'
+# HC_EXP is the publicExponent INTEGER, 65537 as every real RSA key spells it.
+# A knob because the component after the modulus had no test at all: derx read
+# the modulus, printed a key size and never looked at the rest of the
+# RSAPublicKey.
+HC_EXP='02 03 01 00 01'
 # The extensions, as a run of complete Extension elements. Empty by default,
 # which is also what makes the certificate v1 -- a version field appears only
 # when there are extensions to require it.
@@ -649,6 +654,8 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	# shellcheck disable=SC2086
 	_mn=$(set -- $HC_MOD; echo $#)
 	# shellcheck disable=SC2086
+	_xn=$(set -- $HC_EXP; echo $#)
+	# shellcheck disable=SC2086
 	_en=$(set -- $HC_EXTS; echo $#)
 	# shellcheck disable=SC2086
 	_un=$(set -- $HC_UID; echo $#)
@@ -664,8 +671,8 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	# Name = SEQUENCE { SET{ 1.2.3.4=hello } (16), SET{ CN=value } (9+n) }
 	_namec=$((16 + 9 + _vn))
 	# SubjectPublicKeyInfo: SEQUENCE { AlgorithmIdentifier(15),
-	# BIT STRING { SEQUENCE { modulus, exponent(5) } } }
-	_keyc=$((_mn + 5))
+	# BIT STRING { SEQUENCE { modulus, exponent } } }
+	_keyc=$((_mn + _xn))
 	_spki=$((2 + 15 + 2 + 1 + 2 + _keyc))
 	# TBS = version serial(3) sigalg(15) issuer validity subject spki exts
 	_tbs=$((_vern + 3 + 15 + (_namec + 2) + (_tn + 2) + (_namec + 2) \
@@ -695,7 +702,7 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	    30 "$(printf '%02x' $((_spki - 2)))" \
 	      30 0d 06 09 2a 86 48 86 f7 0d 01 01 01 05 00 \
 	      03 "$(printf '%02x' $((_keyc + 3)))" 00 \
-	        30 "$(printf '%02x' $_keyc)" $HC_MOD 02 03 01 00 01 \
+	        30 "$(printf '%02x' $_keyc)" $HC_MOD $HC_EXP \
 	    $HC_UID \
 	    $_ext \
 	    30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 \
@@ -857,6 +864,28 @@ HC_MOD='02 02 00 80'
 handcert "$T/h-8bitmod.der" 13 01 78
 certfields 'cert fields: an 8-bit RSA modulus needing a sign pad' "$T/h-8bitmod.der"
 HC_MOD='02 03 00 c1 23'
+
+# ---------------------------------------------------------------------------
+# The publicExponent, which nothing reached. derx read the modulus, printed a
+# key size from it and never looked at the rest of the RSAPublicKey, so a key
+# with no exponent at all and a key with a NULL after the exponent both came
+# out as keybits=16. openssl declines to load either -- `-text` prints "Unable
+# to load Public Key" and no Public-Key line -- so the oracle's answer to
+# keybits is "-" and derx's was a number. It still reads the certificate, which
+# is what makes these two derx being stricter rather than a shared refusal.
+#
+# Found by running `derx cert` over the 1016 inputs of the corruption sweep and
+# comparing against openssl wherever openssl renders all nine fields: four of
+# them corrupt the exponent's length or its first content byte, and those four
+# were the only disagreements in the sweep.
+# ---------------------------------------------------------------------------
+HC_EXP=''
+handcert "$T/h-noexp.der" 13 01 78
+certstricter 'cert: an RSAPublicKey with no publicExponent' "$T/h-noexp.der"
+HC_EXP='02 03 01 00 01 05 00'
+handcert "$T/h-exptrail.der" 13 01 78
+certstricter 'cert: a NULL after the publicExponent' "$T/h-exptrail.der"
+HC_EXP='02 03 01 00 01'
 
 # ---------------------------------------------------------------------------
 # Extensions, hand-built, because openssl's generator cannot be made to emit
@@ -1725,9 +1754,9 @@ guard 'cli fails when exit 2 carries no usage line' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 340 ]; then
+if [ "$_ran" -ne 342 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 340" \
+	    "$_ran assertions above this line, expected 342" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

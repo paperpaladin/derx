@@ -1283,6 +1283,20 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 			Rd ir = rd_in(&kr, &s);
 			Hdr mod = rd_next(&ir, "modulus");
 			expect(&mod, CLS_UNIV, 2, 0, "modulus");
+			/* The exponent is read, and nothing may follow it.
+			 * rd_end() is the rule that a structure holds exactly
+			 * the components its definition gives it, and it was
+			 * applied to the BIT STRING's content on the line
+			 * above and not inside the RSAPublicKey -- so a key
+			 * with no publicExponent at all, or with a NULL after
+			 * it, had its modulus measured and printed as a key
+			 * size. openssl declines to load either key and
+			 * states no size, so that was derx answering where
+			 * the oracle would not. */
+			Hdr pex = rd_next(&ir, "publicExponent");
+			expect(&pex, CLS_UNIV, 2, 0, "publicExponent");
+			int_check(content(&pex, b), pex.len);
+			rd_end(&ir, "RSAPublicKey");
 			printf("keybits=%lu\n", int_bits(&mod, b));
 		} else if (strcmp(d, "1.2.840.10045.2.1") == 0) {
 			Hdr par = rd_next(&ar, "EC parameters");

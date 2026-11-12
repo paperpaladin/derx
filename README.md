@@ -186,10 +186,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 340 above this line, the number this file expects
+ok    assertions: 342 above this line, the number this file expects
 ok    elements: 3407 from the fixtures, 9484 from the trust store
 
-342 passed, 0 failed, 0 skipped
+344 passed, 0 failed, 0 skipped
 12891 DER elements compared against openssl asn1parse
 ```
 
@@ -462,7 +462,7 @@ with, and it says so.
 
 ### What derx refuses that openssl accepts
 
-Thirty-nine cases in `derx parse` and six more in `derx cert`. DER is a
+Thirty-nine cases in `derx parse` and eight more in `derx cert`. DER is a
 subset of BER and openssl reads BER, so each of these is a second encoding of
 a value that DER already has one encoding for. Each one is asserted in the
 suite *including openssl's exit 0*, so the divergence is measured, not
@@ -489,6 +489,8 @@ row each in the table below:
 | `critical FALSE` encoded explicitly | read as not critical | refused |
 | a modulus with two leading zero bytes | padding ignored | refused |
 | a NULL after the certificate | first object taken | refused |
+| an RSAPublicKey with no publicExponent | `Unable to load Public Key`, no key size | refused |
+| a NULL after the publicExponent | `Unable to load Public Key`, no key size | refused |
 | a name with more than 256 attributes | read | refused by name |
 
 The last group is the one worth defending. `derx` is narrower than openssl
