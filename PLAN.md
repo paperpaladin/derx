@@ -484,6 +484,73 @@ each was found somewhere else in this collection first. They are asked of
       of six, and the exit-2 half had the same gap in the other direction.
 
 
+### Milestone 1c: three more shapes found in sibling repositories
+
+Same idea as 1b. Each was found somewhere else in this collection first and is
+asked of `derx` here on its own.
+
+- [x] A threshold with slack in it is somewhere a defect can sit: the
+      per-extension decline ceilings.
+      done: `authorityKeyIdentifier` was allowed `ncert/10` declines, 14
+      against 5 measured, and `subjectAltName` `ncert/30` against 1. Each
+      decline is now classified instead, either by openssl needing more than
+      one line for the value or by matching a gap this repository names and
+      recognises from openssl's own output, and any other decline fails. The
+      four extensions with no multi-line form needed a ceiling of exactly zero
+      to say the same thing less precisely. Watched red with a plant that moves
+      four trust-store agreements to declines: the old group printed 9 declines
+      against a ceiling of 14 and passed, and what caught it was a fixture
+      whose key is generated fresh each run and happened to fall in the planted
+      band.
+      why: `classv` allowed one false accept as a ratchet, and when a real
+      defect arrived as one more false accept the slack absorbed it. A count
+      being under a bound says nothing about what the items are.
+- [x] A rule applied where the thing it judges does not live: `rd_end` inside
+      the RSAPublicKey.
+      done: the rule that a structure holds exactly the components its
+      definition gives it was applied to the BIT STRING's content and not to
+      the SEQUENCE inside it, and the publicExponent was never read. A
+      certificate with no exponent, and one with a NULL after the exponent,
+      both printed a key size taken from the modulus where openssl declines to
+      load the key and states no size. Two fixtures, both asserted with
+      openssl's acceptance beside them.
+      why: `classv` ran a structural rule wherever an attribute's name
+      appeared rather than where the spec attaches it and produced a false
+      reject. This is the same question asked of a program that walks DER by
+      tag, and the answer here was the opposite direction: a rule that was not
+      running where it belonged, so derx answered where the oracle would not.
+- [x] A fix that did not travel: the BIT STRING unused-bit count.
+      done: a certificate holds five BIT STRINGs and X.690 8.6.2.2's rule that
+      the first content octet counts unused bits, and so cannot exceed 7, was
+      on one of them. `subjectPublicKey` has the stronger "exactly 0" and
+      covers itself; `signatureValue` had nothing, so a signature declaring
+      255 unused bits and one with no unused-bits octet at all were both read.
+      openssl puts the boundary in the same place, measured: 7 reads, 8 does
+      not. Three fixtures, one of them the readable side of the boundary, since
+      refusing 1 through 7 would be a divergence derx invented.
+      why: a fix landed on one of a pair of neighbours twice in this
+      collection in a day, in a portfolio generator and in `zipc`. The
+      question to ask is not whether the function named in the report is fixed
+      but whether the shape appears elsewhere in the file.
+- [ ] `derx cert` over the two sweeps, compared against openssl rather than
+      only for a crash.
+      landed: the measurement, by hand, which is what found the two items
+      above. Over the 1,016 single-byte corruptions: 728 inputs where openssl
+      renders all nine field lines and derx agrees with every one, 273
+      refused, and 15 where derx reads a certificate openssl will not read at
+      all.
+      remains: the 15. Each is a byte inside a component `derx cert` does not
+      print -- an AlgorithmIdentifier's parameters in two places, the outer
+      signatureAlgorithm's contents, and the signature's unused-bit octet,
+      which is the item above and accounts for one of them. The sweep cannot
+      be an assertion until that class is either empty or named, because a
+      count of inputs derx accepts and openssl refuses is the one direction
+      this project treats as a defect rather than a divergence.
+      why: the two sweeps assert only that `derx parse` does not crash, which
+      is the half openssl cannot judge. The other half is free: the same
+      inputs, the same oracle already in the file, and one comparison per
+      input rather than one verdict per sweep.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

@@ -1368,6 +1368,21 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 	expect(&outer, CLS_UNIV, 16, 1, "signatureAlgorithm");
 	Hdr sigval = rd_next(&cert, "signatureValue");
 	expect(&sigval, CLS_UNIV, 3, 0, "signatureValue");
+	/* X.690 8.6.2.2: a BIT STRING's first content octet counts the unused
+	 * bits in its last, so it cannot exceed 7, and 8.6.2.3 requires that
+	 * octet to be there at all. A certificate holds five BIT STRINGs and
+	 * this rule was on one of them: keyUsage has it, subjectPublicKey's
+	 * stronger "exactly 0" covers its own case, and the signature had
+	 * nothing. openssl draws the line in the same place, measured rather
+	 * than assumed: it reads an unused count of 7 and refuses 8.
+	 *
+	 * Not "exactly 0" here. openssl reads 1 through 7 happily, so
+	 * demanding 0 would be a divergence derx invented rather than a rule
+	 * the oracle backs. */
+	if (sigval.len == 0) die("signatureValue: BIT STRING with no unused-bits octet");
+	if (content(&sigval, b)[0] > 7)
+		die("signatureValue: %u unused bits, at most 7 are possible",
+		    content(&sigval, b)[0]);
 	rd_end(&cert, "Certificate");
 }
 

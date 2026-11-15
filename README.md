@@ -186,10 +186,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 342 above this line, the number this file expects
+ok    assertions: 345 above this line, the number this file expects
 ok    elements: 3407 from the fixtures, 9484 from the trust store
 
-344 passed, 0 failed, 0 skipped
+347 passed, 0 failed, 0 skipped
 12891 DER elements compared against openssl asn1parse
 ```
 
@@ -381,6 +381,15 @@ This is the half of the document that matters.
   value prints as `?`.
 - No CRLs, no PKCS#7, no PKCS#12, no OCSP, no CSR field printing. `derx
   cert` refuses a certificate request, and the suite asserts that it does.
+- The two obsolete unique identifiers are skipped without their content
+  being read at all. `issuerUniqueID` and `subjectUniqueID` are BIT STRINGs,
+  and the rule that a BIT STRING's unused-bit count cannot exceed 7 is applied
+  to `keyUsage`, to `subjectPublicKey` in its stronger form and, since the
+  corruption sweep found it missing there, to `signatureValue`. It is not
+  applied to these two, and nothing measures whether openssl refuses a
+  certificate whose unique identifier declares 255 unused bits, because
+  nothing in the corpus or the sweeps carries one at all: the only input with
+  either field is one hand-built fixture.
 - A signature algorithm's parameters are not examined. An RSASSA-PSS
   certificate prints `sigalg=rsassaPss` and nothing about the hash or salt
   length inside the parameters, where openssl's `-text` spells all of it out.

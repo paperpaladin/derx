@@ -653,6 +653,10 @@ HC_MOD='02 03 00 c1 23'
 # the modulus, printed a key size and never looked at the rest of the
 # RSAPublicKey.
 HC_EXP='02 03 01 00 01'
+# HC_SIG is the whole signatureValue BIT STRING element. A knob because the
+# count of unused bits in it had no check: a certificate holds five BIT STRINGs
+# and the rule that the count cannot exceed 7 was on one of them.
+HC_SIG='03 05 00 de ad be ef'
 # The extensions, as a run of complete Extension elements. Empty by default,
 # which is also what makes the certificate v1 -- a version field appears only
 # when there are extensions to require it.
@@ -678,6 +682,8 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	# shellcheck disable=SC2086
 	_xn=$(set -- $HC_EXP; echo $#)
 	# shellcheck disable=SC2086
+	_gn=$(set -- $HC_SIG; echo $#)
+	# shellcheck disable=SC2086
 	_en=$(set -- $HC_EXTS; echo $#)
 	# shellcheck disable=SC2086
 	_un=$(set -- $HC_UID; echo $#)
@@ -700,8 +706,8 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	_tbs=$((_vern + 3 + 15 + (_namec + 2) + (_tn + 2) + (_namec + 2) \
 	        + _spki + _un + _extn))
 	# TBS header is three bytes (30 81 xx) because _tbs is always above 127
-	# here; outer sigalg is 15 and the signature 7.
-	_all=$((_tbs + 3 + 15 + 7))
+	# here; outer sigalg is 15 and the signature is whatever HC_SIG spells.
+	_all=$((_tbs + 3 + 15 + _gn))
 	# Both long-form lengths above are one byte, so the whole fixture has to
 	# stay under 256. Said out loud rather than discovered as a parse error.
 	[ "$_all" -le 255 ] || bad "handcert $_f" \
@@ -728,7 +734,7 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	    $HC_UID \
 	    $_ext \
 	    30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 \
-	    03 05 00 de ad be ef
+	    $HC_SIG
 	# A fixture nobody can read proves nothing, so the shape is checked
 	# every time the arithmetic above is exercised with new sizes.
 	[ "$HC_CHECK" -eq 0 ] || "$D" parse "$_f" >/dev/null 2>&1 \
@@ -908,6 +914,31 @@ HC_EXP='02 03 01 00 01 05 00'
 handcert "$T/h-exptrail.der" 13 01 78
 certstricter 'cert: a NULL after the publicExponent' "$T/h-exptrail.der"
 HC_EXP='02 03 01 00 01'
+
+# ---------------------------------------------------------------------------
+# The signature's unused-bit count, which nothing checked. A certificate holds
+# five BIT STRINGs -- subjectPublicKey, keyUsage, the two unique identifiers
+# and signatureValue -- and X.690 8.6.2.2's rule that the first content octet
+# counts unused bits and so cannot exceed 7 was on keyUsage alone;
+# subjectPublicKey's stronger "exactly 0" covers its own case.
+#
+# openssl puts the boundary in the same place and both sides of it are its
+# call: an unused count of 7 reads, 8 does not. 1 through 7 therefore have to
+# stay readable here, since refusing them would be derx inventing a divergence.
+# ---------------------------------------------------------------------------
+HC_SIG='03 05 07 de ad be 80'
+handcert "$T/h-sig7.der" 13 01 78
+certfields 'cert fields: a signature declaring 7 unused bits, which openssl reads' \
+	"$T/h-sig7.der"
+HC_SIG='03 05 08 de ad be 00'
+handcert "$T/h-sig8.der" 13 01 78
+certreject 'cert: a signature declaring 8 unused bits, refused by both' \
+	"$T/h-sig8.der"
+HC_SIG='03 00'
+handcert "$T/h-sig0.der" 13 01 78
+certreject 'cert: a signature BIT STRING with no unused-bits octet, refused by both' \
+	"$T/h-sig0.der"
+HC_SIG='03 05 00 de ad be ef'
 
 # ---------------------------------------------------------------------------
 # Extensions, hand-built, because openssl's generator cannot be made to emit
@@ -1776,9 +1807,9 @@ guard 'cli fails when exit 2 carries no usage line' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 342 ]; then
+if [ "$_ran" -ne 345 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 342" \
+	    "$_ran assertions above this line, expected 345" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
