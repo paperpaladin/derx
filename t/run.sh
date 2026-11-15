@@ -436,18 +436,40 @@ fi
 # the document, where the default output is openssl's own habits and matching
 # those would be imitation rather than agreement.
 oracle_fields() { # oracle_fields FILE -> the nine lines, in derx's order
+	# Two openssl invocations and one awk. It was five invocations and six
+	# text filters, which is fine at 193 calls a run and not fine at the
+	# 1,100 the corruption sweep below adds. The five whole lines are still
+	# whole lines with nothing done to them on either side; openssl prints
+	# them in the order the flags are given, which is how they can come out
+	# of one process.
 	openssl x509 -in "$1" -inform DER -noout -text > "$T/txt" 2>/dev/null
-	sed -n 's/^ *Version: \([0-9]*\).*/version=\1/p' "$T/txt" | head -1
-	openssl x509 -in "$1" -inform DER -noout -serial
-	sed -n 's/^ *Signature Algorithm: /sigalg=/p' "$T/txt" | head -1
-	openssl x509 -in "$1" -inform DER -noout -nameopt RFC2253 -issuer
-	openssl x509 -in "$1" -inform DER -noout -startdate -enddate
-	openssl x509 -in "$1" -inform DER -noout -nameopt RFC2253 -subject
-	sed -n 's/^ *Public Key Algorithm: /keyalg=/p' "$T/txt" | head -1
-	# Ed25519 is the live case where openssl states no key size at all, so
-	# "-" is the only honest value and the absence is itself asserted.
-	_kb=$(sed -n 's/^ *Public-Key: (\([0-9]*\) bit)/keybits=\1/p' "$T/txt" | head -1)
-	if [ -n "$_kb" ]; then echo "$_kb"; else echo 'keybits=-'; fi
+	openssl x509 -in "$1" -inform DER -noout -nameopt RFC2253 \
+	    -serial -issuer -startdate -enddate -subject > "$T/five" 2>/dev/null
+	# Nothing or nine lines, never some of the nine: a field openssl cannot
+	# print has to be visible as a count the caller checks, not as a short
+	# answer that happens to diff.
+	awk -v f5="$T/five" '
+	FILENAME == f5 { f[++nf] = $0; next }
+	!vr && match($0, /^ *Version: /) { vr = 1
+		s = substr($0, RSTART + RLENGTH); sub(/[^0-9].*$/, "", s)
+		ver = "version=" s }
+	!sa && match($0, /^ *Signature Algorithm: /) { sa = 1
+		sig = "sigalg=" substr($0, RSTART + RLENGTH) }
+	!ka && match($0, /^ *Public Key Algorithm: /) { ka = 1
+		kal = "keyalg=" substr($0, RSTART + RLENGTH) }
+	!kb && match($0, /^ *Public-Key: \([0-9]* bit\)/) { kb = 1
+		s = substr($0, RSTART, RLENGTH)
+		sub(/^ *Public-Key: \(/, "", s); sub(/ bit\)$/, "", s)
+		kbits = "keybits=" s }
+	END {
+		if (nf != 5 || !vr || !sa || !ka) exit 0
+		print ver; print f[1]; print sig; print f[2]
+		print f[3]; print f[4]; print f[5]; print kal
+		# Ed25519 is the live case where openssl states no key size
+		# at all, so "-" is the only honest value and the absence is
+		# itself asserted.
+		print kb ? kbits : "keybits=-"
+	}' "$T/five" "$T/txt"
 }
 
 # The extension names and critical flags, in encoding order, out of -text.
