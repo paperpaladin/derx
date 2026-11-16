@@ -712,6 +712,20 @@ static const char *oid_of(const Hdr *h, const uint8_t *b, char *txt) {
 	return txt;
 }
 
+/*
+ * An AlgorithmIdentifier is SEQUENCE { algorithm OBJECT IDENTIFIER, parameters
+ * ANY DEFINED BY algorithm OPTIONAL }. derx prints the algorithm and has
+ * nothing to say about the parameters, which is not a reason to leave them
+ * unread: reading the element is what applies hdr()'s DER rules to it, and
+ * requiring nothing after it is what makes the SEQUENCE exactly two
+ * components. Neither happened, so a corrupted parameters field was a
+ * certificate derx read and openssl refused outright.
+ */
+static void alg_params(Rd *r, const char *what) {
+	if (rd_more(r)) rd_next(r, what);
+	rd_end(r, what);
+}
+
 /* ------------------------------------------------------------ directory strings */
 
 /*
@@ -1221,6 +1235,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 		const char *d = oid_of(&o, b, txt);
 		const char *ln = oid_ln(d);
 		printf("sigalg=%s\n", ln ? ln : d);
+		alg_params(&ar, "signature algorithm");
 	}
 
 	Hdr issuer = rd_next(&tbs, "issuer");
@@ -1314,6 +1329,9 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 			 * no number here for the oracle to agree with. */
 			fputs("keybits=-\n", stdout);
 		}
+		/* After the dispatch, because the EC branch reads the curve
+		 * OID out of this cursor and the others leave the NULL. */
+		alg_params(&ar, "public key algorithm");
 	}
 
 	/* issuerUniqueID [1] and subjectUniqueID [2] are both IMPLICIT BIT
@@ -1366,6 +1384,19 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 	 * neither one has a meaning it could print. */
 	Hdr outer = rd_next(&cert, "signatureAlgorithm");
 	expect(&outer, CLS_UNIV, 16, 1, "signatureAlgorithm");
+	{
+		/* Read, not printed. RFC 5280 4.1.1.2 says this has to equal
+		 * the signature field inside the TBSCertificate, and derx
+		 * does not check that -- but reading the OID at all is what
+		 * puts it through the OID rules, and five of the fifteen
+		 * certificates the corruption sweep found derx reading and
+		 * openssl refusing were a byte in here. */
+		Rd oar = rd_in(&cert, &outer);
+		Hdr oalg = rd_next(&oar, "signatureAlgorithm");
+		char txt[OIDTEXTMAX];
+		oid_of(&oalg, b, txt);
+		alg_params(&oar, "signatureAlgorithm");
+	}
 	Hdr sigval = rd_next(&cert, "signatureValue");
 	expect(&sigval, CLS_UNIV, 3, 0, "signatureValue");
 	/* X.690 8.6.2.2: a BIT STRING's first content octet counts the unused

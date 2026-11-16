@@ -539,13 +539,14 @@ asked of `derx` here on its own.
       renders all nine field lines and derx agrees with every one, 273
       refused, and 15 where derx reads a certificate openssl will not read at
       all.
-      remains: the 15. Each is a byte inside a component `derx cert` does not
-      print -- an AlgorithmIdentifier's parameters in two places, the outer
-      signatureAlgorithm's contents, and the signature's unused-bit octet,
-      which is the item above and accounts for one of them. The sweep cannot
-      be an assertion until that class is either empty or named, because a
-      count of inputs derx accepts and openssl refuses is the one direction
-      this project treats as a defect rather than a divergence.
+      remains: the sweep itself, as an assertion in `t/run.sh`. The 15 are
+      closed: each was a byte inside a component `derx cert` prints nothing
+      about, and all of those are read now -- the signature's unused-bit octet
+      above, both AlgorithmIdentifiers' parameters and the outer
+      signatureAlgorithm's own OID. Seven fixtures, each watched red on its own.
+      The class being empty is what makes the sweep assertable, since a count
+      of inputs derx accepts and openssl refuses is the one direction this
+      project treats as a defect rather than a divergence.
       why: the two sweeps assert only that `derx parse` does not crash, which
       is the half openssl cannot judge. The other half is free: the same
       inputs, the same oracle already in the file, and one comparison per

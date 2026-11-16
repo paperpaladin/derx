@@ -657,6 +657,12 @@ HC_EXP='02 03 01 00 01'
 # count of unused bits in it had no check: a certificate holds five BIT STRINGs
 # and the rule that the count cannot exceed 7 was on one of them.
 HC_SIG='03 05 00 de ad be ef'
+# The two AlgorithmIdentifiers, the one inside the TBSCertificate and the one
+# beside the signature. Knobs because derx reads the algorithm OID out of each
+# and had nothing at all to say about the rest of the SEQUENCE.
+HC_ALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00'
+HC_KEYALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 01 05 00'
+HC_OUTALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00'
 # The extensions, as a run of complete Extension elements. Empty by default,
 # which is also what makes the certificate v1 -- a version field appears only
 # when there are extensions to require it.
@@ -684,6 +690,12 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	# shellcheck disable=SC2086
 	_gn=$(set -- $HC_SIG; echo $#)
 	# shellcheck disable=SC2086
+	_an=$(set -- $HC_ALG; echo $#)
+	# shellcheck disable=SC2086
+	_on=$(set -- $HC_OUTALG; echo $#)
+	# shellcheck disable=SC2086
+	_kn=$(set -- $HC_KEYALG; echo $#)
+	# shellcheck disable=SC2086
 	_en=$(set -- $HC_EXTS; echo $#)
 	# shellcheck disable=SC2086
 	_un=$(set -- $HC_UID; echo $#)
@@ -698,16 +710,17 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	fi
 	# Name = SEQUENCE { SET{ 1.2.3.4=hello } (16), SET{ CN=value } (9+n) }
 	_namec=$((16 + 9 + _vn))
-	# SubjectPublicKeyInfo: SEQUENCE { AlgorithmIdentifier(15),
+	# SubjectPublicKeyInfo: SEQUENCE { AlgorithmIdentifier,
 	# BIT STRING { SEQUENCE { modulus, exponent } } }
 	_keyc=$((_mn + _xn))
-	_spki=$((2 + 15 + 2 + 1 + 2 + _keyc))
-	# TBS = version serial(3) sigalg(15) issuer validity subject spki exts
-	_tbs=$((_vern + 3 + 15 + (_namec + 2) + (_tn + 2) + (_namec + 2) \
+	_spki=$((2 + _kn + 2 + 1 + 2 + _keyc))
+	# TBS = version serial(3) sigalg issuer validity subject spki exts
+	_tbs=$((_vern + 3 + _an + (_namec + 2) + (_tn + 2) + (_namec + 2) \
 	        + _spki + _un + _extn))
 	# TBS header is three bytes (30 81 xx) because _tbs is always above 127
-	# here; outer sigalg is 15 and the signature is whatever HC_SIG spells.
-	_all=$((_tbs + 3 + 15 + _gn))
+	# here; the outer sigalg and the signature are whatever HC_OUTALG and
+	# HC_SIG spell.
+	_all=$((_tbs + 3 + _on + _gn))
 	# Both long-form lengths above are one byte, so the whole fixture has to
 	# stay under 256. Said out loud rather than discovered as a parse error.
 	[ "$_all" -le 255 ] || bad "handcert $_f" \
@@ -717,7 +730,7 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	    30 81 "$(printf '%02x' $_tbs)" \
 	    $_ver \
 	    02 01 01 \
-	    30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 \
+	    $HC_ALG \
 	    30 "$(printf '%02x' $_namec)" \
 	      31 0e 30 0c 06 03 2a 03 04 13 05 68 65 6c 6c 6f \
 	      31 "$(printf '%02x' $((_vn + 7)))" \
@@ -728,12 +741,12 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	      31 "$(printf '%02x' $((_vn + 7)))" \
 	        30 "$(printf '%02x' $((_vn + 5)))" 06 03 55 04 03 "$@" \
 	    30 "$(printf '%02x' $((_spki - 2)))" \
-	      30 0d 06 09 2a 86 48 86 f7 0d 01 01 01 05 00 \
+	      $HC_KEYALG \
 	      03 "$(printf '%02x' $((_keyc + 3)))" 00 \
 	        30 "$(printf '%02x' $_keyc)" $HC_MOD $HC_EXP \
 	    $HC_UID \
 	    $_ext \
-	    30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 \
+	    $HC_OUTALG \
 	    $HC_SIG
 	# A fixture nobody can read proves nothing, so the shape is checked
 	# every time the arithmetic above is exercised with new sizes.
@@ -939,6 +952,38 @@ handcert "$T/h-sig0.der" 13 01 78
 certreject 'cert: a signature BIT STRING with no unused-bits octet, refused by both' \
 	"$T/h-sig0.der"
 HC_SIG='03 05 00 de ad be ef'
+
+# ---------------------------------------------------------------------------
+# The two AlgorithmIdentifiers. derx prints the algorithm OID from each and
+# said nothing about the rest of the SEQUENCE: the parameters were never read
+# and nothing forbade a third component, so a certificate with two NULLs where
+# the parameters belong was read happily, and so was one whose outer
+# signatureAlgorithm holds a NULL instead of an OID. openssl refuses both, and
+# refused six of the inputs in the corruption sweep for the same reason.
+#
+# Reading an element derx does not print is not idle: it is what puts the
+# bytes through hdr(), and requiring nothing after it is what makes the
+# SEQUENCE exactly the two components its definition gives it.
+# ---------------------------------------------------------------------------
+HC_ALG='30 0f 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 05 00'
+handcert "$T/h-algtrail.der" 13 01 78
+certreject 'cert: two NULLs in an AlgorithmIdentifier, refused by both' \
+	"$T/h-algtrail.der"
+HC_ALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00'
+HC_KEYALG='30 0f 06 09 2a 86 48 86 f7 0d 01 01 01 05 00 05 00'
+handcert "$T/h-keyalgtrail.der" 13 01 78
+certreject 'cert: two NULLs in the public key AlgorithmIdentifier, refused by both' \
+	"$T/h-keyalgtrail.der"
+HC_KEYALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 01 05 00'
+HC_OUTALG='30 02 05 00'
+handcert "$T/h-outalg.der" 13 01 78
+certreject 'cert: a NULL where the outer signatureAlgorithm OID belongs, refused by both' \
+	"$T/h-outalg.der"
+HC_OUTALG='30 0f 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 05 00'
+handcert "$T/h-outalgtrail.der" 13 01 78
+certreject 'cert: two NULLs in the outer signatureAlgorithm, refused by both' \
+	"$T/h-outalgtrail.der"
+HC_OUTALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00'
 
 # ---------------------------------------------------------------------------
 # Extensions, hand-built, because openssl's generator cannot be made to emit
@@ -1807,9 +1852,9 @@ guard 'cli fails when exit 2 carries no usage line' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 345 ]; then
+if [ "$_ran" -ne 349 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 345" \
+	    "$_ran assertions above this line, expected 349" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

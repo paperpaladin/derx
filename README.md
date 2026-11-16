@@ -186,10 +186,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 345 above this line, the number this file expects
+ok    assertions: 349 above this line, the number this file expects
 ok    elements: 3407 from the fixtures, 9484 from the trust store
 
-347 passed, 0 failed, 0 skipped
+351 passed, 0 failed, 0 skipped
 12891 DER elements compared against openssl asn1parse
 ```
 
@@ -277,6 +277,13 @@ Every expected value comes from it, so without it the suite would be comparing
   alternative name (DNS, IP, email, URI). Every other extension's name and
   critical flag is still printed and still checked. Only its value is not
   decoded.
+- Every component of a certificate is read as DER, including the ones `derx`
+  prints nothing about: both AlgorithmIdentifiers' parameters, the outer
+  signatureAlgorithm's own OID, the signature's unused-bit octet and the
+  publicExponent. None of those appear in the output and all of them are put
+  through the same header and length rules as the rest, because the
+  alternative is reading a certificate openssl will not read. Fifteen of the
+  1,016 single-byte corruptions were exactly that before these were added.
 - Every malformed input is refused with a diagnostic on stderr and exit 1.
   Exit 2 is reserved for a usage error. Nothing reads or writes out of bounds,
   under ASan and UBSan, across 1524 mutated inputs, and `make overread` is the
