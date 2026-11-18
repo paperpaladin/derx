@@ -722,7 +722,25 @@ static const char *oid_of(const Hdr *h, const uint8_t *b, char *txt) {
  * certificate derx read and openssl refused outright.
  */
 static void alg_params(Rd *r, const char *what) {
-	if (rd_more(r)) rd_next(r, what);
+	if (rd_more(r)) {
+		Hdr h = rd_next(r, what);
+		/* The parameters are ANY, so there is no expected tag to
+		 * check them against -- except that universal tag 0 is not a
+		 * type. X.680 assigns none, and the end-of-contents octets
+		 * X.690 spells that way exist only inside BER's
+		 * indefinite-length form, which DER forbids. So an element
+		 * with that tag matches no component of anything, and
+		 * openssl's ANY refuses it: measured on the three inputs of
+		 * the corruption sweep that derx read and openssl would not.
+		 *
+		 * `derx parse` still prints it, because asn1parse prints
+		 * "EOC" and the suite asserts that agreement. This is a rule
+		 * about the slot the element is sitting in, not about the tag
+		 * on its own, so it lives here and not in hdr(). */
+		if (h.cls == CLS_UNIV && h.tag == 0)
+			die("%s: universal tag 0 where a parameter belongs at %zu",
+			    what, h.off);
+	}
 	rd_end(r, what);
 }
 

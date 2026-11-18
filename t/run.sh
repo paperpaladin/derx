@@ -969,6 +969,19 @@ HC_ALG='30 0f 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00 05 00'
 handcert "$T/h-algtrail.der" 13 01 78
 certreject 'cert: two NULLs in an AlgorithmIdentifier, refused by both' \
 	"$T/h-algtrail.der"
+# And an end-of-contents element where the parameters belong. It is a DER
+# element as far as hdr() is concerned and asn1parse prints it as EOC, so
+# `derx parse` reads it and has to; it is not a type X.680 assigns, so
+# openssl's ANY refuses it inside a certificate. Three of the corruption
+# sweep's inputs are this shape, one for each of the three
+# AlgorithmIdentifiers, and they were the last three derx read that openssl
+# would not.
+HC_ALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 00 00'
+handcert "$T/h-algeoc.der" 13 01 78
+agree      'an end-of-contents element in an AlgorithmIdentifier parses' \
+	"$T/h-algeoc.der"
+certreject 'cert: an end-of-contents element where a parameter belongs, refused by both' \
+	"$T/h-algeoc.der"
 HC_ALG='30 0d 06 09 2a 86 48 86 f7 0d 01 01 0b 05 00'
 HC_KEYALG='30 0f 06 09 2a 86 48 86 f7 0d 01 01 01 05 00 05 00'
 handcert "$T/h-keyalgtrail.der" 13 01 78
@@ -1578,6 +1591,69 @@ else
 fi
 
 # ===========================================================================
+# 9c. the same corruptions through derx cert, against the oracle
+# ===========================================================================
+# The two sweeps above assert that derx never exits above 2 and that every
+# refusal says why, which is the half openssl cannot judge. The same 1,016
+# inputs can be judged by openssl as well, and nothing was asking it: a
+# corrupted certificate is either one derx refuses or one whose nine field
+# lines have to equal openssl's.
+#
+# Three outcomes, and the third is why this group exists. derx refuses, which
+# is fine and counted. Both read it, and the nine lines are compared, which is
+# certfields' comparison over inputs nobody chose. Or derx reads it and openssl
+# will not read it at all, which is the direction this project calls a defect
+# rather than a divergence, since derx is then answering where nothing judges
+# it.
+#
+# Measured before the components derx prints nothing about were read: 728
+# compared and agreeing, 273 refused, and 15 read by derx alone -- four of
+# which were a corrupted RSA publicExponent and are the reason that is read
+# now. All three classes are printed, since the floor on how many were
+# compared is the kind a passing run cannot see.
+#
+# The truncation sweep is not run through this: every prefix of a certificate
+# is refused by both programs, so there would be nothing to compare and the
+# floor would have to be zero.
+certsweep() { # certsweep NAME DIR MINCOMPARED
+	_n=$1; _dir=$2; _min=$3
+	_cnt=0; _cmp=0; _ref=0; _wrong=0; _alone=0; _w=''
+	for _f in "$_dir"/*; do
+		[ -f "$_f" ] || continue
+		_cnt=$((_cnt + 1))
+		if ! "$D" cert "$_f" > "$T/cs.d" 2>/dev/null; then
+			_ref=$((_ref + 1)); continue
+		fi
+		oracle_fields "$_f" > "$T/cs.o" 2>/dev/null
+		if [ "$(wc -l < "$T/cs.o")" -ne 9 ]; then
+			_alone=$((_alone + 1))
+			[ -n "$_w" ] || _w="$_f: derx read it, openssl produced no field lines"
+			continue
+		fi
+		_cmp=$((_cmp + 1))
+		grep -v '^ext=' "$T/cs.d" > "$T/cs.d9"
+		cmp -s "$T/cs.d9" "$T/cs.o" && continue
+		_wrong=$((_wrong + 1))
+		[ -n "$_w" ] || _w="$_f: $(diff "$T/cs.o" "$T/cs.d9" | tr '\n' ' ')"
+	done
+	if [ "$_wrong" -ne 0 ]; then
+		bad "$_n" "$_wrong of $_cmp comparisons differ from openssl" "$_w"
+	elif [ "$_alone" -ne 0 ]; then
+		bad "$_n" "$_alone of $_cnt inputs read by derx and not by openssl" "$_w"
+	elif [ "$_cmp" -lt "$_min" ]; then
+		bad "$_n" "$_cmp of $_cnt inputs compared, floor $_min"
+	else
+		ok "$_n ($_cnt inputs: $_cmp compared, $_ref refused, 0 read by derx alone)"
+	fi
+}
+if [ -f "$full" ]; then
+	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" 500
+else
+	skipt 'cert sweep: the same corruptions through derx cert' \
+	      'no generated certificate to corrupt'
+fi
+
+# ===========================================================================
 # 9b. the differential fuzzer
 # ===========================================================================
 # The two sweeps above are systematic but shallow: one certificate, one byte
@@ -1830,6 +1906,18 @@ guard 'cli fails when exit 1 carries no diagnostic' \
 	with_stub "$T/g-quiet" cli 'probe' 1 -- parse "$T/g-null.der"
 guard 'cli fails when exit 2 carries no usage line' \
 	with_stub "$T/g-exit2" cli 'probe' 2 -- parse "$T/g-null.der"
+# certsweep's two failing directions, against a stub that accepts everything
+# and prints nothing, which is what a program that reads no input looks like
+# from outside. Over the two NULL elements openssl has no field lines for, that
+# is the "read by derx alone" branch; over a certificate openssl reads, it is
+# the comparison branch.
+printf '#!/bin/sh\nexit 0\n' > "$T/g-zero"
+chmod +x "$T/g-zero"
+guard 'certsweep fails when derx reads what openssl will not' \
+	with_stub "$T/g-zero" certsweep 'probe' "$T/g-two" 0
+mkdir -p "$T/g-cert"; cp "$T/h-base.der" "$T/g-cert/a"
+guard 'certsweep fails when the nine lines differ' \
+	with_stub "$T/g-zero" certsweep 'probe' "$T/g-cert" 0
 
 # ===========================================================================
 # 12. what this file itself ran
@@ -1852,9 +1940,9 @@ guard 'cli fails when exit 2 carries no usage line' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 349 ]; then
+if [ "$_ran" -ne 354 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 349" \
+	    "$_ran assertions above this line, expected 354" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

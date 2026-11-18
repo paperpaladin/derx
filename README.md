@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **12,891 DER elements** compare identically, of which 9,484 come
+Currently **12,927 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -165,6 +165,7 @@ ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: 124 refused, 892 parsed)
+ok    cert sweep: the same corruptions through derx cert (1016 inputs: 728 compared, 288 refused, 0 read by derx alone)
 ok    differential fuzzer, 600 mutants
       | fuzz: 364 compared and agreed, 0 mismatched, 5 differed only in an
       | OID name, 93 refused by derx alone, 138 refused by both, 0 accepted
@@ -186,11 +187,11 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 349 above this line, the number this file expects
-ok    elements: 3407 from the fixtures, 9484 from the trust store
+ok    assertions: 354 above this line, the number this file expects
+ok    elements: 3443 from the fixtures, 9484 from the trust store
 
-351 passed, 0 failed, 0 skipped
-12891 DER elements compared against openssl asn1parse
+356 passed, 0 failed, 0 skipped
+12927 DER elements compared against openssl asn1parse
 ```
 
 The last sixteen lines are the suite checking itself. Fourteen of them run an

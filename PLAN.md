@@ -532,21 +532,26 @@ asked of `derx` here on its own.
       collection in a day, in a portfolio generator and in `zipc`. The
       question to ask is not whether the function named in the report is fixed
       but whether the shape appears elsewhere in the file.
-- [ ] `derx cert` over the two sweeps, compared against openssl rather than
+- [x] `derx cert` over the two sweeps, compared against openssl rather than
       only for a crash.
-      landed: the measurement, by hand, which is what found the two items
-      above. Over the 1,016 single-byte corruptions: 728 inputs where openssl
-      renders all nine field lines and derx agrees with every one, 273
-      refused, and 15 where derx reads a certificate openssl will not read at
-      all.
-      remains: the sweep itself, as an assertion in `t/run.sh`. The 15 are
-      closed: each was a byte inside a component `derx cert` prints nothing
-      about, and all of those are read now -- the signature's unused-bit octet
-      above, both AlgorithmIdentifiers' parameters and the outer
-      signatureAlgorithm's own OID. Seven fixtures, each watched red on its own.
-      The class being empty is what makes the sweep assertable, since a count
-      of inputs derx accepts and openssl refuses is the one direction this
-      project treats as a defect rather than a divergence.
+      done: `certsweep`, over the 1,016 single-byte corruptions. Three
+      outcomes counted apart: 728 inputs where openssl renders all nine field
+      lines and derx's nine have to equal them, 288 refusals, and 0 where derx
+      reads a certificate openssl will not read at all. That third class was
+      15 when the measurement was first run by hand, and closing it is the
+      three commits above; the last three of the fifteen were an
+      end-of-contents element in an AlgorithmIdentifier's parameters, which
+      `derx parse` has to accept because asn1parse prints it and `derx cert`
+      must not, so the rule sits in the certificate reader rather than in
+      hdr(). Two guards run `certsweep` against a stub that accepts everything
+      and prints nothing, one for each failing direction. Watched red by
+      reverting the publicExponent read.
+      The truncation sweep is not run through it: every prefix of a
+      certificate is refused by both programs, so there would be nothing to
+      compare.
+      Eight fixtures came out of it, each watched red on its own, and the
+      class being empty is what makes the sweep assertable at 0 rather than
+      under a bound.
       why: the two sweeps assert only that `derx parse` does not crash, which
       is the half openssl cannot judge. The other half is free: the same
       inputs, the same oracle already in the file, and one comparison per
