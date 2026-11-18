@@ -311,6 +311,7 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
 	/* algorithms */
 	{ "1.2.840.113549.1.1.1",  "rsaEncryption",           NULL },
 	{ "1.2.840.113549.1.1.5",  "sha1WithRSAEncryption",   NULL },
+	{ "1.2.840.113549.1.1.8",  "mgf1",                    NULL },
 	{ "1.2.840.113549.1.1.10", "rsassaPss",               NULL },
 	{ "1.2.840.113549.1.1.11", "sha256WithRSAEncryption", NULL },
 	{ "1.2.840.113549.1.1.12", "sha384WithRSAEncryption", NULL },

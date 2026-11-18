@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **12,927 DER elements** compare identically, of which 9,484 come
+Currently **12,994 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -134,7 +134,7 @@ ok    INTEGER -65535, dropped zero byte
 ok    OCTET STRING 0x7f is not printable
 ok    OID 2.999, not 26.39
 ok    OID arc wider than 64 bits
-ok    OID table: 69 rows read out of derx.c
+ok    OID table: 70 rows read out of derx.c
 ok    OID table row 2.5.4.3
 ...
 ok    OID table row 2.23.42.7.0
@@ -187,11 +187,11 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 354 above this line, the number this file expects
-ok    elements: 3443 from the fixtures, 9484 from the trust store
+ok    assertions: 358 above this line, the number this file expects
+ok    elements: 3510 from the fixtures, 9484 from the trust store
 
-356 passed, 0 failed, 0 skipped
-12927 DER elements compared against openssl asn1parse
+360 passed, 0 failed, 0 skipped
+12994 DER elements compared against openssl asn1parse
 ```
 
 The last sixteen lines are the suite checking itself. Fourteen of them run an
@@ -266,7 +266,7 @@ Every expected value comes from it, so without it the suite would be comparing
   compared rather than refused.
 - Values printed for the tags openssl prints values for: BOOLEAN, INTEGER and
   ENUMERATED (sign and magnitude, including the negation of a negative), OBJECT
-  IDENTIFIER (arbitrary-width arcs, named from a 69-entry table or dotted),
+  IDENTIFIER (arbitrary-width arcs, named from a 70-entry table or dotted),
   OCTET STRING (as text when it looks like text, as hex otherwise), and
   UTF8String, NumericString, PrintableString, T61String, IA5String, UTCTime,
   GeneralizedTime and VisibleString as raw bytes.
@@ -399,17 +399,30 @@ This is the half of the document that matters.
   nothing in the corpus or the sweeps carries one at all: the only input with
   either field is one hand-built fixture.
 - A signature algorithm's parameters are not examined. An RSASSA-PSS
-  certificate prints `sigalg=rsassaPss` and nothing about the hash or salt
-  length inside the parameters, where openssl's `-text` spells all of it out.
-  There is no PSS certificate in the corpus, so this is untested as well as
-  unimplemented.
-- The OID table has 69 entries and is data I typed. An OID openssl names
+  certificate prints `sigalg=rsassaPss` and nothing about the hash, the MGF,
+  the salt length or the trailer field inside the parameters, where openssl's
+  `-text` spells all four out on lines of their own. There is a PSS fixture
+  now, so the rest of that certificate is compared: the nine fields, its three
+  extensions and all 66 of its elements against asn1parse. Only the
+  parameters are undecoded, and the parameters are the item in `PLAN.md`.
+
+  Two things came out of adding it. The OID table had `rsassaPss` and not
+  `mgf1`, so no PSS certificate could have passed the corpus diff at all:
+  openssl names `1.2.840.113549.1.1.8` and `derx` printed it as digits. And
+  `openssl x509 -text` pads an algorithm name with blanks when parameters
+  follow it on their own lines, eight of them after `rsassaPss` in the Data
+  block and none after the same name at the bottom of the same output, so
+  `oracle_fields` strips trailing blanks from the two algorithm lines. That is
+  the only normalisation on the oracle's side beyond picking the four `-text`
+  fields out at all, and it is written down here because a weakened oracle
+  that nobody mentions is worse than a gap.
+- The OID table has 70 entries and is data I typed. An OID openssl names
   and `derx` does not makes `derx parse` print digits where asn1parse prints a
   name, which fails the corpus diff. That is the intended failure mode, loud,
   not silent, but it does mean a certificate carrying an OID outside the
   table breaks the suite instead of degrading gracefully.
 
-  Each of the 69 rows is now driven through both programs: `openssl asn1parse
+  Each of the 70 rows is now driven through both programs: `openssl asn1parse
   -genstr OID:<dotted>` encodes the row's own dotted value and asn1parse
   names it back, so a misspelled name fails on that row and so does a wrong
   dotted value, since the name openssl prints belongs to the OID that was

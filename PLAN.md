@@ -600,7 +600,23 @@ asked of `derx` here on its own.
       openssl subcommand. The oracle has to come first: `openssl ca` needs
       setting up to generate one, and there is no CRL on this machine.
 - [ ] RSASSA-PSS signature algorithm parameters.
-      why: the README names this as both unimplemented and untested. It is the
+      landed: the fixture, and the two things it found. `openssl req -x509
+      -sigopt rsa_padding_mode:pss` generates one, so the certificate is now
+      in the suite: 66 elements against asn1parse, nine fields, three
+      extensions. The OID table had `rsassaPss` and not `mgf1`, so no PSS
+      certificate could have passed the corpus diff -- openssl names
+      1.2.840.113549.1.1.8 and derx printed digits. And `-text` pads an
+      algorithm name with blanks when its parameters follow on their own
+      lines, eight after `rsassaPss` in the Data block and none after the same
+      name at the bottom of the same output, so `oracle_fields` strips
+      trailing blanks from the two algorithm lines. That is a weakening of the
+      oracle and is written down in the README beside the gap.
+      remains: the parameters themselves. `derx cert` prints
+      `sigalg=rsassaPss` and nothing about the hash, the MGF, the salt length
+      or the trailer field. openssl puts each on its own line, so this needs
+      the same multi-line `ext=` form milestone 2 wants, or a second line
+      under `sigalg=`, which is a change to the output contract.
+      why: the README named this as both unimplemented and untested. It is the
       one signature algorithm whose parameters carry information, and openssl's
       `-text` spells out the hash, the MGF and the salt length, so the oracle
       is there the moment a fixture exists.

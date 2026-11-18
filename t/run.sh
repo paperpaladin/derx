@@ -268,9 +268,9 @@ oidrows=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" 
 oidn=$(printf '%s\n' "$oidrows" | sed '/^$/d' | wc -l)
 oidq=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
        grep -c '"')
-if [ "$oidn" -ne "$oidq" ] || [ "$oidn" -lt 69 ]; then
+if [ "$oidn" -ne "$oidq" ] || [ "$oidn" -lt 70 ]; then
 	bad 'OID table rows read out of derx.c' \
-	    "$oidn dotted values parsed out of $oidq rows in the block, floor 69" \
+	    "$oidn dotted values parsed out of $oidq rows in the block, floor 70" \
 	    'a row the sed cannot read is a row this group does not exercise'
 else
 	ok "OID table: $oidn rows read out of derx.c"
@@ -325,6 +325,14 @@ gen ext-ku         -newkey rsa:2048 -sha256 -days 365 -subj '/CN=ku' \
 	-addext 'basicConstraints=critical,CA:TRUE,pathlen:3'
 gen ext-leaf       -newkey rsa:2048 -sha256 -days 365 -subj '/CN=leaf' \
 	-addext 'basicConstraints=CA:FALSE' -addext 'keyUsage=digitalSignature'
+# RSASSA-PSS, the one signature algorithm whose parameters carry information.
+# derx prints sigalg=rsassaPss and nothing about the hash, the MGF, the salt
+# length or the trailer field, which openssl's -text spells out on four lines
+# of its own; this fixture is here so that the rest of the certificate is
+# compared and so that the gap is a measured one. It is also what found the
+# trailing blanks oracle_fields now strips.
+gen pss            -newkey rsa:2048 -sigopt rsa_padding_mode:pss -sha256 \
+	-days 365 -subj '/CN=pss'
 
 # Other DER the oracle can emit, to get shapes a certificate never contains.
 if openssl req -new -nodes -newkey rsa:2048 -keyout "$T/csr.key" -sha256 \
@@ -453,10 +461,23 @@ oracle_fields() { # oracle_fields FILE -> the nine lines, in derx's order
 	!vr && match($0, /^ *Version: /) { vr = 1
 		s = substr($0, RSTART + RLENGTH); sub(/[^0-9].*$/, "", s)
 		ver = "version=" s }
+	# Trailing blanks come off these two. The -text output pads an
+	# algorithm name when parameters follow it on lines of their own:
+	# "Signature Algorithm: rsassaPss" arrives with eight spaces after it
+	# in the Data block and with none at the bottom of the same output, so
+	# the padding is layout and not part of the value. It is the only
+	# normalisation on this side beyond picking the four fields out at all,
+	# and it is here because a PSS fixture found it: derx prints
+	# sigalg=rsassaPss and the comparison failed on whitespace.
+	#
+	# Note the apostrophes this comment does not contain. The awk program
+	# is one single-quoted shell word, so one would end it.
 	!sa && match($0, /^ *Signature Algorithm: /) { sa = 1
-		sig = "sigalg=" substr($0, RSTART + RLENGTH) }
+		s = substr($0, RSTART + RLENGTH); sub(/ +$/, "", s)
+		sig = "sigalg=" s }
 	!ka && match($0, /^ *Public Key Algorithm: /) { ka = 1
-		kal = "keyalg=" substr($0, RSTART + RLENGTH) }
+		s = substr($0, RSTART + RLENGTH); sub(/ +$/, "", s)
+		kal = "keyalg=" s }
 	!kb && match($0, /^ *Public-Key: \([0-9]* bit\)/) { kb = 1
 		s = substr($0, RSTART, RLENGTH)
 		sub(/^ *Public-Key: \(/, "", s); sub(/ bit\)$/, "", s)
@@ -590,7 +611,7 @@ certexts() {
 
 for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
-         dn-utf8 dn-multivalue ext-san ext-ku ext-leaf; do
+         dn-utf8 dn-multivalue ext-san ext-ku ext-leaf pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1325,11 +1346,11 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=16
+fxexp_basicConstraints=17
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=16
-fxexp_authorityKeyIdentifier=16
+fxexp_subjectKeyIdentifier=17
+fxexp_authorityKeyIdentifier=17
 fxexp_subjectAltName=1
 
 ebad=''
@@ -1940,9 +1961,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 354 ]; then
+if [ "$_ran" -ne 358 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 354" \
+	    "$_ran assertions above this line, expected 358" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
