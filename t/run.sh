@@ -1084,6 +1084,32 @@ handcert "$T/h-uid.der" 13 01 78
 certfields 'cert fields: issuerUniqueID and subjectUniqueID are skipped' \
 	"$T/h-uid.der"
 certexts   'cert extensions: an extension after both unique IDs' "$T/h-uid.der"
+
+# And the unused-bit rule on the two BIT STRINGs this loop skips. The comment
+# above the signature's version of it names all five BIT STRINGs in a
+# certificate and the fix reached one of them, so these two were skipped
+# without being read: derx printed nine field lines for a uniqueID declaring
+# 255 unused bits. openssl draws the line in the same place as it does for the
+# signature, measured either side of it: 7 reads, 8 does not, and a uniqueID
+# with no unused-bits octet does not. Both identifiers are asserted, because
+# one loop body skipping both is exactly the shape where a fix lands on the
+# first and the second keeps the defect.
+HC_UID='81 02 07 80 82 02 00 03'
+handcert "$T/h-uid7.der" 13 01 78
+certfields 'cert fields: an issuerUniqueID declaring 7 unused bits, which openssl reads' \
+	"$T/h-uid7.der"
+HC_UID='81 02 08 00 82 02 00 03'
+handcert "$T/h-uid8.der" 13 01 78
+certreject 'cert: an issuerUniqueID declaring 8 unused bits, refused by both' \
+	"$T/h-uid8.der"
+HC_UID='81 02 00 07 82 02 ff 00'
+handcert "$T/h-suid255.der" 13 01 78
+certreject 'cert: a subjectUniqueID declaring 255 unused bits, refused by both' \
+	"$T/h-suid255.der"
+HC_UID='81 00 82 02 00 03'
+handcert "$T/h-uidempty.der" 13 01 78
+certreject 'cert: an issuerUniqueID with no unused-bits octet, refused by both' \
+	"$T/h-uidempty.der"
 HC_UID=''
 
 # ---------------------------------------------------------------------------
@@ -1961,9 +1987,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 358 ]; then
+if [ "$_ran" -ne 362 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 358" \
+	    "$_ran assertions above this line, expected 362" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

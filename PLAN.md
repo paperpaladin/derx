@@ -557,6 +557,30 @@ asked of `derx` here on its own.
       inputs, the same oracle already in the file, and one comparison per
       input rather than one verdict per sweep.
 
+### Milestone 1d: the same four shapes, asked again
+
+The four shapes of milestone 1b and 1c are not questions a repository answers
+once. Each item here is one of them asked a second time, in a place the first
+pass did not reach.
+
+- [x] A fix that did not travel, again: the unused-bit rule on the two unique
+      identifiers.
+      done: the comment beside the signature's version of this rule names all
+      five BIT STRINGs in a certificate and says the rule was on one of them.
+      It then landed on `signatureValue` and not on the two the same sentence
+      names, which `cmd_cert` skips: `derx cert` printed nine field lines for
+      a certificate whose `subjectUniqueID` declared 255 unused bits, and one
+      whose `issuerUniqueID` had no unused-bits octet at all, where openssl
+      declines to load either certificate. Measured either side of the
+      boundary, which is where openssl puts it for the signature too: 7 reads,
+      8 does not. Four fixtures, one of them the readable side, and three of
+      them watched red with the rule reverted while nothing else moved.
+      why: the previous session's own commit message said a fix landing on one
+      of a pair of neighbours had happened twice in this collection in a day.
+      It happened again in the commit that said so, and the grep that finds it
+      is for the shape rather than for the function: every BIT STRING in the
+      file, not the one the last report named.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

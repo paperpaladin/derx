@@ -187,10 +187,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 358 above this line, the number this file expects
+ok    assertions: 362 above this line, the number this file expects
 ok    elements: 3510 from the fixtures, 9484 from the trust store
 
-360 passed, 0 failed, 0 skipped
+364 passed, 0 failed, 0 skipped
 12994 DER elements compared against openssl asn1parse
 ```
 
@@ -390,15 +390,20 @@ This is the half of the document that matters.
   value prints as `?`.
 - No CRLs, no PKCS#7, no PKCS#12, no OCSP, no CSR field printing. `derx
   cert` refuses a certificate request, and the suite asserts that it does.
-- The two obsolete unique identifiers are skipped without their content
-  being read at all. `issuerUniqueID` and `subjectUniqueID` are BIT STRINGs,
-  and the rule that a BIT STRING's unused-bit count cannot exceed 7 is applied
-  to `keyUsage`, to `subjectPublicKey` in its stronger form and, since the
-  corruption sweep found it missing there, to `signatureValue`. It is not
-  applied to these two, and nothing measures whether openssl refuses a
-  certificate whose unique identifier declares 255 unused bits, because
-  nothing in the corpus or the sweeps carries one at all: the only input with
-  either field is one hand-built fixture.
+- The two obsolete unique identifiers are skipped: their content is read far
+  enough to judge it and never printed, because `openssl x509 -text` prints
+  nothing about them either and there would be nothing to compare a value
+  against. What is judged is the unused-bit count. `issuerUniqueID` and
+  `subjectUniqueID` are BIT STRINGs and this paragraph used to say the rule
+  that the count cannot exceed 7 was applied to the other three and not to
+  these two, which was true: `derx cert` printed nine field lines for a
+  certificate whose unique identifier declared 255 unused bits, where openssl
+  declines to load the certificate at all. openssl puts the boundary in the
+  same place as it does for the signature, measured either side: 7 reads, 8
+  does not, and a unique identifier with no unused-bits octet does not. Four
+  fixtures, one of them the readable side of the boundary. Nothing in the
+  corpus or the sweeps carries either field, so the only inputs reaching that
+  loop are hand-built.
 - A signature algorithm's parameters are not examined. An RSASSA-PSS
   certificate prints `sigalg=rsassaPss` and nothing about the hash, the MGF,
   the salt length or the trailer field inside the parameters, where openssl's

@@ -1359,6 +1359,22 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 	while (rd_more(&tbs)) {
 		Hdr t = rd_peek(&tbs, "TBSCertificate");
 		if (t.cls == CLS_CONT && (t.tag == 1 || t.tag == 2) && !t.cons) {
+			/* X.690 8.6.2.2 and 8.6.2.3 again. The rule that the
+			 * first content octet counts unused bits, and so
+			 * cannot exceed 7 and has to be there at all, reached
+			 * keyUsage and then signatureValue; these are the
+			 * other two BIT STRINGs in a certificate and the
+			 * comment beside that fix named them. Skipping an
+			 * element is not a reason to leave it unread: openssl
+			 * puts the boundary in the same place here, measured,
+			 * 7 unused bits read and 8 does not. */
+			const char *w = t.tag == 1 ? "issuerUniqueID"
+						   : "subjectUniqueID";
+			if (t.len == 0)
+				die("%s: BIT STRING with no unused-bits octet", w);
+			if (content(&t, b)[0] > 7)
+				die("%s: %u unused bits, at most 7 are possible",
+				    w, content(&t, b)[0]);
 			rd_next(&tbs, "uniqueID");
 			continue;
 		}
