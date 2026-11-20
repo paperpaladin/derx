@@ -1677,8 +1677,32 @@ if command -v python3 >/dev/null 2>&1; then
 		bad 'exhaustive single-byte corruption sweep: every value, every offset' \
 		    "$(cat "$T/exh.log")"
 	fi
+	# And the certificate's own 1,016 corruptions, through the same
+	# classifier. The sweep above them reads no output at all: it asks for
+	# an exit status at or below 2 and a diagnostic on every refusal,
+	# which is the half openssl cannot judge, and nothing was asking
+	# openssl about the other half. 892 of those inputs are parsed by
+	# derx and their element listings were never compared with anything,
+	# while the nine field lines of the same files were.
+	#
+	# --values 00,ff over the same file is the same set of inputs, which
+	# is also where the shell sweep's 1,016 turns out to be 1,006: at ten
+	# offsets the byte is already 00 or FF, so the shell writes the
+	# certificate back unchanged and sweeps ten copies of it. 892 parsed
+	# there against 882 compared here, and the ten are the difference.
+	if [ -f "$full" ] && python3 "$ROOT/t/fuzz.py" --derx "$D" \
+	     --corrupt "$full" --values 00,ff --min-compared 800 \
+	     > "$T/mutcmp.log" 2>&1; then
+		ok 'the corruption sweep inputs, diffed against asn1parse'
+		sed 's/^/      | /' "$T/mutcmp.log"
+	else
+		bad 'the corruption sweep inputs, diffed against asn1parse' \
+		    "$(cat "$T/mutcmp.log")"
+	fi
 else
 	skipt 'exhaustive single-byte corruption sweep' 'python3 not found'
+	skipt 'the corruption sweep inputs, diffed against asn1parse' \
+	      'python3 not found'
 fi
 
 # ===========================================================================
@@ -2031,9 +2055,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 364 ]; then
+if [ "$_ran" -ne 365 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 364" \
+	    "$_ran assertions above this line, expected 365" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

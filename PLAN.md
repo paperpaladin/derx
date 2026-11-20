@@ -608,6 +608,28 @@ pass did not reach.
       the same answer, and the arithmetic was never written down: the sweep
       reads as exhaustive because it says "every offset".
 
+- [x] A rule applied where the thing it judges does not live, again: the
+      corruption sweep's own inputs.
+      done: 892 of the 1,016 corruptions are parsed by `derx parse` and
+      nothing compared the output. The sweep over them asks for an exit
+      status at or below 2 and a diagnostic on every refusal, which is the
+      half openssl cannot judge, and the nine field lines of the same files
+      were already compared through `certsweep` while the element listings
+      were not. They go through the same classifier as the exhaustive sweep
+      now: 882 comparisons, 0 mismatches, 0 inputs read by derx alone.
+      Watched red with one tag name changed from EOC to EOX: 42 of the 882
+      comparisons become mismatches, the shell sweep over the same 1,016
+      inputs stays green because it reads no output, and the differential
+      fuzzer reports 0 mismatched over its 600 mutants, so this group caught
+      a defect the other two could not.
+      Also measured on the way: 1,016 inputs is 1,006 corruptions. At ten
+      offsets the certificate's byte is already 00 or FF, so the shell writes
+      it back unchanged and sweeps ten copies of the original.
+      why: milestone 1c asked this of a structural rule inside `derx.c`. The
+      same question about the harness is which of its inputs reach which of
+      its oracles, and the answer was that the strongest oracle in the file
+      was not pointed at the largest group of inputs in the file.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

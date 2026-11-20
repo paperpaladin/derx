@@ -113,6 +113,14 @@ be imitating one program's habits.
    offset (1016 inputs), asserting only that the exit status stays at or below
    2, never a signal, never a sanitizer abort. openssl has an opinion about
    what bytes mean. It has none about whether we read outside them.
+
+   Which was all that was asked of those 1,016 for as long as they existed.
+   892 of them are parsed by `derx` and their element listings were compared
+   with nothing, while the nine `derx cert` field lines of the same files were
+   compared. They go through `asn1parse` as well now: 882 comparisons, the
+   ten short of 892 being the offsets where the byte is already `00` or `FF`,
+   so the shell writes the certificate back unchanged and sweeps ten copies
+   of it.
 7. One sweep with no sampling left in it. `00` and `FF` are 2 of the 255
    values a byte can be changed to, so that second sweep is 1,016 inputs out
    of 129,540, 0.78 per cent of the single-byte corruptions of that one file,
@@ -188,6 +196,12 @@ ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 1441 compared and agreed, 0 mismatched, 37 differed only in an
       | OID name, 294 refused by derx alone, 1033 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
+ok    the corruption sweep inputs, diffed against asn1parse
+      | fuzz: 1006 single-byte corruptions of t/tmp/rsa1024-sha1.der, 508
+      | bytes, 2 values at each offset
+      | fuzz: 882 compared and agreed, 0 mismatched, 0 differed only in an
+      | OID name, 11 refused by derx alone, 113 refused by both, 0 accepted
+      | by derx alone, 0 crashed, 0 undiagnosed
 ok    differential fuzzer, 600 mutants
       | fuzz: 366 compared and agreed, 0 mismatched, 3 differed only in an
       | OID name, 87 refused by derx alone, 144 refused by both, 0 accepted
@@ -209,10 +223,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 364 above this line, the number this file expects
+ok    assertions: 365 above this line, the number this file expects
 ok    elements: 3513 from the fixtures, 9484 from the trust store
 
-366 passed, 0 failed, 0 skipped
+367 passed, 0 failed, 0 skipped
 12997 DER elements compared against openssl asn1parse
 ```
 
