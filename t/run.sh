@@ -1638,6 +1638,50 @@ else
 fi
 
 # ===========================================================================
+# 9a. the same question with no sampling left in it
+# ===========================================================================
+# The sweep above is exhaustive over the offsets of that certificate and a
+# sample of the values: 00 and FF are 2 of the 255 a byte can be changed to,
+# so 1,016 of 129,540, which is 0.78 per cent. And the two of them are not
+# where the forms worth reaching are. Neither is 80 (indefinite length), 81
+# (a long-form length), 1F (the high-tag-number form) or 24 (a constructed
+# OCTET STRING), each of which this file otherwise has to reach by hand.
+#
+# Measured over the eleven bytes below, which is the whole point of them
+# being eleven: all 255 values at every offset is 2,805 inputs, 1,441 of
+# which reach a byte-for-byte comparison, and they exercise eight distinct
+# DER rules. The same eleven offsets with 00 and FF is 20 inputs, 9
+# comparisons and three rules. The five the exhaustive run reaches and the
+# two values cannot are the indefinite length, both tag-form masks, the
+# BOOLEAN length and the non-minimal OID arc.
+#
+# This is a fixed sample made exhaustive rather than a bigger one: there is
+# no seed, no RNG and no subset, so a defect cannot sit in the part that was
+# not picked. The file is eleven bytes because the whole space of a 508-byte
+# file is 129,540 inputs and two process spawns each.
+der "$T/x11.der" 30 09 06 03 55 04 03 02 02 ff 00
+agree 'the eleven-byte fixture the exhaustive sweep corrupts' "$T/x11.der"
+if command -v python3 >/dev/null 2>&1; then
+	# t/fuzz.py classifies, because the classification is already written
+	# there and the four outcomes that fail a run are the ones that matter
+	# here too: a mismatch against asn1parse, an input derx reads that
+	# openssl refuses, a status above 1, and a refusal with no diagnostic.
+	# An OID openssl names and derx prints in dotted form is counted on
+	# its own line and is not one of them, which is the same judgement the
+	# fuzzer records.
+	if python3 "$ROOT/t/fuzz.py" --derx "$D" --corrupt "$T/x11.der" \
+	     --min-compared 1400 > "$T/exh.log" 2>&1; then
+		ok 'exhaustive single-byte corruption sweep: every value, every offset'
+		sed 's/^/      | /' "$T/exh.log"
+	else
+		bad 'exhaustive single-byte corruption sweep: every value, every offset' \
+		    "$(cat "$T/exh.log")"
+	fi
+else
+	skipt 'exhaustive single-byte corruption sweep' 'python3 not found'
+fi
+
+# ===========================================================================
 # 9c. the same corruptions through derx cert, against the oracle
 # ===========================================================================
 # The two sweeps above assert that derx never exits above 2 and that every
@@ -1987,9 +2031,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 362 ]; then
+if [ "$_ran" -ne 364 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 362" \
+	    "$_ran assertions above this line, expected 364" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

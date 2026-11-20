@@ -581,6 +581,33 @@ pass did not reach.
       is for the shape rather than for the function: every BIT STRING in the
       file, not the one the last report named.
 
+- [x] A fixed sample is the same sample however often it runs: the corruption
+      sweep's two byte values.
+      done: the sweep is exhaustive over the offsets of one certificate and a
+      sample of the values, 00 and FF being 2 of the 255 a byte can be changed
+      to, so 1,016 inputs out of 129,540, 0.78 per cent. Neither value is 80,
+      81, 1F or 24, which are the indefinite length, a long-form length, the
+      high-tag-number form and a constructed OCTET STRING, so four of the
+      forms this file otherwise reaches by hand are unreachable by corruption.
+      An eleven-byte fixture is now corrupted exhaustively instead, all 255
+      values at every offset, through `t/fuzz.py --corrupt`, which reuses the
+      fuzzer's classifier so each of the 2,805 results is judged by asn1parse
+      rather than only for its exit status. Measured: 1,441 reach a
+      byte-for-byte comparison and eight distinct DER rules fire, against 9
+      comparisons and three rules for 00 and FF at the same eleven offsets.
+      Watched red with one blank moved in the "appl [ %u ]" format: 124 of the
+      2,805 become mismatches, where the shell sweep over the same kind of
+      input stays green because it reads no output.
+      One thing the report needed: a defect in a printer fails hundreds of
+      these at once, so only the first eight are described and the class
+      counts, which are never capped, carry the rest. A cap without that line
+      would hide a crash behind five hundred mismatches.
+      why: `tarx` found nine defects sitting in the 96.5 per cent of an
+      archive a fixed seed never touched, and replaced the sample with an
+      exhaustive sweep over something small. The same question asked here has
+      the same answer, and the arithmetic was never written down: the sweep
+      reads as exhaustive because it says "every offset".
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

@@ -42,23 +42,25 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **12,994 DER elements** compare identically, of which 9,484 come
+Currently **12,997 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
 Those are fixed inputs. `t/fuzz.py` is the same diff against inputs nobody
 chose: it mutates the corpus and runs both programs over every mutant. At the
-seed and count `make test` uses, 600 mutants, around 371 of them are parsed by
+seed and count `make test` uses, 600 mutants, around 366 of them are parsed by
 both programs and compared, and the count that reached a comparison is
 asserted, not just the count that differed. A run where every mutant was
 refused before parsing has compared nothing and must not report a pass.
 
 "Around" is the honest word and this file used to give an exact number.
-Consecutive runs of an unchanged tree reported 372, 373 and 374: the mutant
-stream is a pure function of the seed and of the corpus, and 16 of the corpus
-files are certificates `openssl req` generated during that run, with a fresh
-key each time. What is asserted is the floor of 250, which is why the
-wandering does not matter; what was wrong was presenting the figure as fixed.
+Consecutive runs of an unchanged tree reported 372, 373 and 374 when it said
+371: the mutant stream is a pure function of the seed and of the corpus, and
+16 of the corpus files are certificates `openssl req` generated during that
+run, with a fresh key each time. Adding a fixture moves it too, since the
+corpus is every file the suite builds, which is why it reads 366 now. What is
+asserted is the floor of 250, which is why the wandering does not matter; what
+was wrong was presenting the figure as fixed.
 
 `derx cert` is judged by three different openssl subcommands. Five of its nine
 fields are free: `openssl x509 -noout -serial -issuer -subject -startdate
@@ -111,6 +113,19 @@ be imitating one program's habits.
    offset (1016 inputs), asserting only that the exit status stays at or below
    2, never a signal, never a sanitizer abort. openssl has an opinion about
    what bytes mean. It has none about whether we read outside them.
+7. One sweep with no sampling left in it. `00` and `FF` are 2 of the 255
+   values a byte can be changed to, so that second sweep is 1,016 inputs out
+   of 129,540, 0.78 per cent of the single-byte corruptions of that one file,
+   and the two values it writes are not where the interesting forms are:
+   neither is `80` (indefinite length), `81` (a long-form length), `1F` (the
+   high-tag-number form) or `24` (a constructed OCTET STRING). So an
+   eleven-byte fixture is corrupted exhaustively instead, all 255 values at
+   every offset, and each of the 2,805 results is judged by `asn1parse`
+   rather than only for its exit status: 1,441 reach a byte-for-byte
+   comparison and eight distinct DER rules are exercised. The same eleven
+   offsets with `00` and `FF` give 20 inputs, 9 comparisons and three rules.
+   Exhaustive over a small input beats a sample of a large one, because a
+   sample is the same sample however often it runs.
 
 ### `make test`
 
@@ -166,9 +181,16 @@ ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: 124 refused, 892 parsed)
 ok    cert sweep: the same corruptions through derx cert (1016 inputs: 728 compared, 288 refused, 0 read by derx alone)
+ok    the eleven-byte fixture the exhaustive sweep corrupts
+ok    exhaustive single-byte corruption sweep: every value, every offset
+      | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
+      | values at each offset
+      | fuzz: 1441 compared and agreed, 0 mismatched, 37 differed only in an
+      | OID name, 294 refused by derx alone, 1033 refused by both, 0 accepted
+      | by derx alone, 0 crashed, 0 undiagnosed
 ok    differential fuzzer, 600 mutants
-      | fuzz: 364 compared and agreed, 0 mismatched, 5 differed only in an
-      | OID name, 93 refused by derx alone, 138 refused by both, 0 accepted
+      | fuzz: 366 compared and agreed, 0 mismatched, 3 differed only in an
+      | OID name, 87 refused by derx alone, 144 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
 ok    fuzzer: mutant i is a pure function of (seed, i)
 ok    the oracle read the stdin fixture (36 elements, 9 fields)
@@ -187,11 +209,11 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 362 above this line, the number this file expects
-ok    elements: 3510 from the fixtures, 9484 from the trust store
+ok    assertions: 364 above this line, the number this file expects
+ok    elements: 3513 from the fixtures, 9484 from the trust store
 
-364 passed, 0 failed, 0 skipped
-12994 DER elements compared against openssl asn1parse
+366 passed, 0 failed, 0 skipped
+12997 DER elements compared against openssl asn1parse
 ```
 
 The last sixteen lines are the suite checking itself. Fourteen of them run an
@@ -240,10 +262,11 @@ while `make overread` fails with `exit 0, no heap-buffer-overflow reported`.
 Both numbers were measured that way, not assumed.
 
 `make test-asan` runs the identical suite under
-`-fsanitize=address,undefined`, including all three sweeps, in about a hundred
-seconds against a plain run's seventy. Both numbers moved when `derx cert` was
-put through the corruption sweep: the plain run was forty-five seconds before
-that and the sanitized one seventy. It is not a dependency of `make test`, so
+`-fsanitize=address,undefined`, including all four sweeps, in about a hundred
+and thirty seconds against a plain run's eighty. Both numbers have moved twice,
+once when `derx cert` was put through the corruption sweep, from forty-five
+and seventy seconds, and again with the exhaustive sweep, from seventy and a
+hundred. 2,805 inputs are two process spawns each. It is not a dependency of `make test`, so
 it is a target somebody has to remember, and the figures here are from running
 it at this commit rather than from the last time they were quoted.
 `ASAN_OPTIONS=exitcode=86` is load-bearing and not decoration. A sanitizer

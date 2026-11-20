@@ -329,12 +329,51 @@ def shrink(runner, data, category, budget=400):
 
 
 # ---------------------------------------------------------------------------
+# every single-byte corruption of one file
+# ---------------------------------------------------------------------------
+# Not a mutator and not seeded: an enumeration. t/run.sh has a sweep that
+# writes 00 and FF at every offset of a certificate, 1,016 inputs, and asks
+# only whether derx exited above 2. Two values of the 255 a byte can be
+# changed to is 0.78 per cent of that file's single-byte corruption space,
+# and the two of them are not where the interesting forms are: neither 00 nor
+# FF is 80 (indefinite length), 81 (a long-form length for a short one), 1F
+# (the high-tag-number form) or 24 (a constructed OCTET STRING), each of
+# which the suite otherwise has to reach with a hand-written case.
+#
+# Over a small file the whole space fits in a run, so the sweep is exhaustive
+# rather than a sample, and the sample cannot be the same sample every time
+# because there is no sampling left.
+
+
+def corruptions(data, values):
+    """(label, bytes) for every single-byte corruption, offset by offset."""
+    for off in range(len(data)):
+        for v in values:
+            if v == data[off]:
+                continue
+            m = bytearray(data)
+            m[off] = v
+            yield "off=%d val=%02x" % (off, v), bytes(m)
+
+
+# ---------------------------------------------------------------------------
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("corpus", nargs="+")
+    ap.add_argument("corpus", nargs="*")
     ap.add_argument("--derx", default="./derx")
-    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--corrupt", default=None, metavar="FILE",
+                    help="classify every single-byte corruption of FILE "
+                         "instead of mutating the corpus. No seed, no "
+                         "sampling: the run is the whole space of one-byte "
+                         "changes to that file, which is why it wants a "
+                         "small one")
+    ap.add_argument("--values", default=None,
+                    help="comma-separated hex values to write, for --corrupt. "
+                         "The default is all 255 others, which is the "
+                         "exhaustive sweep; --values 00,ff is what the "
+                         "shell sweep in t/run.sh writes")
+    ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--count", type=int, default=200)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--min-compared", type=int, default=0,
@@ -353,8 +392,26 @@ def main():
                          "that mutant i is the same bytes whether it was "
                          "reached in a long run or by --start i --count 1, "
                          "which is what makes a saved failure replayable")
+    ap.add_argument("--report", type=int, default=8,
+                    help="describe at most this many failures. The rest are "
+                         "saved and counted; the class counts at the end are "
+                         "never capped")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
+
+    if args.corrupt:
+        with open(args.corrupt, "rb") as f:
+            target = f.read()
+        if len(target) < 2:
+            print("fuzz: --corrupt wants a file of at least two bytes",
+                  file=sys.stderr)
+            return 2
+        values = (range(256) if args.values is None
+                  else [int(v, 16) for v in args.values.split(",")])
+    elif args.seed is None:
+        print("fuzz: --seed is required unless --corrupt is given",
+              file=sys.stderr)
+        return 2
 
     corpus = []
     for p in args.corpus:
@@ -362,7 +419,7 @@ def main():
             b = f.read()
         if len(b) > 1:
             corpus.append(b)
-    if not corpus:
+    if not corpus and not args.corrupt:
         print("fuzz: empty corpus, nothing to mutate", file=sys.stderr)
         return 2
     corpus.sort()           # argv order is a glob's order; this is not.
@@ -386,10 +443,28 @@ def main():
     reasons = {}
     failures = 0
 
-    try:
+    # (data, mutator name, name for a saved failure, how to reproduce it).
+    # The mutants are a function of (seed, index) and the corruptions are an
+    # enumeration, so the two streams name a failing input differently.
+    def mutant_stream():
         for i in range(args.start, args.start + args.count):
             rng = random.Random("%d:%d" % (args.seed, i))
             _, data, kind = mutate(rng, corpus)
+            yield data, kind, "s%d-i%d" % (args.seed, i), (
+                "%s --seed %d --start %d --count 1 CORPUS"
+                % (sys.argv[0], args.seed, i))
+
+    def corrupt_stream():
+        for lab, data in corruptions(target, values):
+            off, val = lab.split()[0][4:], lab.split()[1][4:]
+            yield data, "corrupt", "c%s-%s-%s" % (
+                os.path.basename(args.corrupt), off, val), (
+                "%s --corrupt %s --values %s   and take %s"
+                % (sys.argv[0], args.corrupt, val, lab))
+
+    try:
+        for data, kind, stem_id, repro in (
+                corrupt_stream() if args.corrupt else mutant_stream()):
             cat, detail = runner.classify(data)
             counts[cat] += 1
             k = bykind.setdefault(kind, {"n": 0, "agree": 0})
@@ -407,9 +482,18 @@ def main():
                 continue
             failures += 1
             os.makedirs(save, exist_ok=True)
-            stem = os.path.join(save, "s%d-i%d" % (args.seed, i))
+            stem = os.path.join(save, stem_id)
             with open(stem + ".der", "wb") as f:
                 f.write(data)
+            # Every failing input is saved. Only the first few are described,
+            # because one defect in a printer is a mismatch on hundreds of
+            # the exhaustive sweep's inputs and a report that long buries
+            # whatever else the run found. The cap is safe only because the
+            # count of every class is printed below whatever happens, so a
+            # crash or a laxity beyond the cap is still in the output as a
+            # number; without that line a cap would hide the worst failure.
+            if failures > args.report:
+                continue
             if failures <= args.shrink:
                 small = shrink(runner, data, cat)
                 with open(stem + ".min.der", "wb") as f:
@@ -420,16 +504,23 @@ def main():
                 print("FAIL %s  mutator=%s  %d bytes, not shrunk"
                       % (cat, kind, len(data)))
             print("      %s" % detail)
-            print("      reproduce: %s --seed %d --start %d --count 1 CORPUS"
-                  % (sys.argv[0], args.seed, i))
+            print("      reproduce: %s" % repro)
             print("      saved:     %s.der" % stem)
+            if failures == args.report:
+                print("      (further failures are saved and counted, not "
+                      "described: see the class counts below)")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
     n = sum(counts.values())
     if not args.quiet:
-        print("fuzz: seed %d, %d mutants from %d corpus files"
-              % (args.seed, n, len(corpus)))
+        if args.corrupt:
+            print("fuzz: %d single-byte corruptions of %s, %d bytes, %d "
+                  "values at each offset"
+                  % (n, args.corrupt, len(target), len(list(values))))
+        else:
+            print("fuzz: seed %d, %d mutants from %d corpus files"
+                  % (args.seed, n, len(corpus)))
         for kind in sorted(bykind):
             k = bykind[kind]
             print("      %-9s %4d mutants, %4d reached a comparison"
