@@ -1558,8 +1558,20 @@ stricter 'high tag number form used for tag 1'       "$T/s.der"
 # middle of an element is one derx cannot read fully; and the corruption
 # sweep has to leave most of its inputs still readable, or it is corrupting
 # the file into something no code path reaches.
-sweep() { # sweep NAME DIR MINREFUSE MINACCEPT -- status <= 2, and the split
-	_n=$1; _dir=$2; _minr=$3; _mina=$4
+# The fifth and sixth arguments are the split itself, where it is known
+# exactly, and empty where it is not. A floor is slack a defect can sit in:
+# the corruption sweep's accept floor is the file's size, 508, against 892
+# measured, so a change that refused 380 more of these inputs would pass it,
+# and the one thing a passing run cannot see is a floor. The split is a
+# function of the certificate's structure rather than of its key, measured
+# over six freshly generated certificates: 508 bytes, 124 refused and 892
+# parsed, the same three numbers every time. So it is asserted as an equality
+# whenever the generated certificate is that size, and the floors are the
+# fallback for the day openssl sizes it differently. Which of the two ran is
+# in the ok line, because a check that quietly weakens itself is worse than
+# the floor it replaced.
+sweep() { # sweep NAME DIR MINREFUSE MINACCEPT [EXACTREF EXACTACC]
+	_n=$1; _dir=$2; _minr=$3; _mina=$4; _eref=${5:-}; _eacc=${6:-}
 	_bad=0; _cnt=0; _ref=0; _acc=0; _mute=0; _worst=''
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
@@ -1585,8 +1597,18 @@ sweep() { # sweep NAME DIR MINREFUSE MINACCEPT -- status <= 2, and the split
 		bad "$_n" "$_ref of $_cnt refused, floor $_minr"
 	elif [ "$_acc" -lt "$_mina" ]; then
 		bad "$_n" "$_acc of $_cnt parsed, floor $_mina"
+	elif [ -n "$_eref" ] && [ "$_ref" -ne "$_eref" ]; then
+		bad "$_n" "$_ref of $_cnt refused, expected exactly $_eref" \
+		    "the split follows the structure of this certificate, so a" \
+		    "different number is a different answer, not a different key"
+	elif [ -n "$_eacc" ] && [ "$_acc" -ne "$_eacc" ]; then
+		bad "$_n" "$_acc of $_cnt parsed, expected exactly $_eacc" \
+		    "the split follows the structure of this certificate, so a" \
+		    "different number is a different answer, not a different key"
+	elif [ -n "$_eref" ]; then
+		ok "$_n ($_cnt inputs: exactly $_ref refused, $_acc parsed)"
 	else
-		ok "$_n ($_cnt inputs: $_ref refused, $_acc parsed)"
+		ok "$_n ($_cnt inputs: $_ref refused, $_acc parsed, floors only)"
 	fi
 }
 
@@ -1602,11 +1624,13 @@ if [ -f "$full" ]; then
 		head -c "$k" "$full" > "$T/trunc/$k"
 		k=$((k + 1))
 	done
-	# Every one of the $size prefixes must be refused: the floor is the
-	# count, not a fraction of it. A prefix of a DER file whose top-level
-	# length covers the whole file is short by construction.
+	# Every one of the $size prefixes must be refused and none parsed: the
+	# numbers are exact whatever size openssl gives the certificate, since
+	# a prefix of a DER file whose top-level length covers the whole file
+	# is short by construction. Given as the exact split as well as the
+	# floor, so the ok line below says which it is.
 	sweep "truncation sweep: every prefix of a certificate" "$T/trunc" \
-	      "$size" 0
+	      "$size" 0 "$size" 0
 else
 	skipt 'truncation sweep' 'no generated certificate to truncate'
 fi
@@ -1626,13 +1650,16 @@ if [ -f "$full" ]; then
 		done
 		k=$((k + 1))
 	done
-	# Measured over five freshly generated certificates: 508 bytes each,
+	# Measured over six freshly generated certificates: 508 bytes each,
 	# 124 of the 1016 corruptions refused and 892 still parsed, the same
 	# three numbers every time, since the split follows the structure and
-	# not the random key. Both floors are well under what was measured,
-	# because a different openssl would size the certificate differently.
+	# not the random key. So those two numbers are required exactly at that
+	# size, and the floors below them, which are well under what was
+	# measured, are what is left for a day openssl sizes the certificate
+	# differently.
+	if [ "$size" -eq 508 ]; then eref=124; eacc=892; else eref=''; eacc=''; fi
 	sweep "single-byte corruption sweep: 00 and FF at every offset" "$T/mut" \
-	      $((size / 8)) "$size"
+	      $((size / 8)) "$size" "$eref" "$eacc"
 else
 	skipt 'single-byte corruption sweep' 'no generated certificate to corrupt'
 fi

@@ -186,8 +186,8 @@ ok    nesting 128 deep, accepted by both
 ok    nesting 129 deep, refused by both
 ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
-ok    truncation sweep: every prefix of a certificate (508 inputs: 508 refused, 0 parsed)
-ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: 124 refused, 892 parsed)
+ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
+ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
 ok    cert sweep: the same corruptions through derx cert (1016 inputs: 728 compared, 288 refused, 0 read by derx alone)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
@@ -973,7 +973,18 @@ can parse each template it builds. A floor that has been lowered cannot be
 caught by the run that passes it, since the measured value still clears it;
 what defends those is that every one of them prints its measured value next
 to the floor, so the number is in the output whether or not it is being
-judged. `handcert`'s self-check is the odd one out: it survives because all 40
+judged. Where the number can be known exactly, that is better than
+reporting it, and two of the sweeps' floors have since been replaced by
+equalities: 124 refused and 892 parsed of the 1,016 corruptions, measured the
+same over six freshly generated certificates because the split follows the
+certificate's structure and not its key. The accept floor there was the
+file's size, 508, so 380 inputs could move from parsed to refused without
+failing anything; with the equality one input moving fails it, and a planted
+refusal of a BIT STRING declaring 255 unused bits, which moves exactly one,
+is caught by that line and by nothing else in the suite. The equality applies
+while the generated certificate is 508 bytes and the ok line says which of
+the two ran, since a check that quietly weakens itself is worse than the
+floor it replaced. `handcert`'s self-check is the odd one out: it survives because all 40
 templates it builds parse today, and it is there for the next one that does
 not.
 

@@ -630,6 +630,26 @@ pass did not reach.
       its oracles, and the answer was that the strongest oracle in the file
       was not pointed at the largest group of inputs in the file.
 
+- [x] A threshold with slack in it, again: the corruption sweep's own floors.
+      done: the sweep took a refusal floor of size/8, 63 against 124
+      measured, and an accept floor of the file's size, 508 against 892, so
+      380 of its inputs could move from parsed to refused and fail nothing.
+      The split is a function of the certificate's structure rather than of
+      its key, measured over six freshly generated certificates as 508 bytes,
+      124 refused and 892 parsed every time, so both are now required
+      exactly, with the floors kept as the fallback for a day openssl sizes
+      the certificate differently and the ok line saying which of the two
+      ran. The truncation sweep is given its exact split too, which needs no
+      condition: every prefix is refused and none parsed, whatever the size.
+      Watched red with a planted refusal of a BIT STRING declaring 255
+      unused bits inside `derx parse`, over-strict in a way no valid
+      certificate can show: it moves one input of the 1,016, fails this line
+      and nothing else in the suite.
+      why: `classv` and `vtparse` both had a real defect sitting inside a
+      bound's slack. The answer here is not a tighter floor but a number that
+      is known rather than bounded, which is available whenever the inputs
+      are built by this file.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate
