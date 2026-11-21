@@ -1757,8 +1757,15 @@ fi
 # The truncation sweep is not run through this: every prefix of a certificate
 # is refused by both programs, so there would be nothing to compare and the
 # floor would have to be zero.
-certsweep() { # certsweep NAME DIR MINCOMPARED
-	_n=$1; _dir=$2; _min=$3
+#
+# The fourth argument is the number compared, where it is known exactly. Same
+# reasoning as the sweep above: 728 compared, 288 refused and 0 read by derx
+# alone, measured over four freshly generated certificates, the split being a
+# function of the certificate's structure and not of its key. A floor of 500
+# against 728 lets 228 inputs move out of the comparison and report a pass,
+# and that is the one thing the run which passes it cannot see.
+certsweep() { # certsweep NAME DIR MINCOMPARED [EXACTCOMPARED EXACTREFUSED]
+	_n=$1; _dir=$2; _min=$3; _ecmp=${4:-}; _eref=${5:-}
 	_cnt=0; _cmp=0; _ref=0; _wrong=0; _alone=0; _w=''
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
@@ -1784,12 +1791,21 @@ certsweep() { # certsweep NAME DIR MINCOMPARED
 		bad "$_n" "$_alone of $_cnt inputs read by derx and not by openssl" "$_w"
 	elif [ "$_cmp" -lt "$_min" ]; then
 		bad "$_n" "$_cmp of $_cnt inputs compared, floor $_min"
+	elif [ -n "$_ecmp" ] && [ "$_cmp" -ne "$_ecmp" ]; then
+		bad "$_n" "$_cmp of $_cnt compared, expected exactly $_ecmp" \
+		    "$_ref refused, and the split follows this certificate's structure"
+	elif [ -n "$_eref" ] && [ "$_ref" -ne "$_eref" ]; then
+		bad "$_n" "$_ref of $_cnt refused, expected exactly $_eref"
+	elif [ -n "$_ecmp" ]; then
+		ok "$_n ($_cnt inputs: exactly $_cmp compared, $_ref refused, 0 read by derx alone)"
 	else
-		ok "$_n ($_cnt inputs: $_cmp compared, $_ref refused, 0 read by derx alone)"
+		ok "$_n ($_cnt inputs: $_cmp compared, $_ref refused, 0 read by derx alone, floor only)"
 	fi
 }
 if [ -f "$full" ]; then
-	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" 500
+	if [ "$size" -eq 508 ]; then ecmp=728; eref=288; else ecmp=''; eref=''; fi
+	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" \
+	          500 "$ecmp" "$eref"
 else
 	skipt 'cert sweep: the same corruptions through derx cert' \
 	      'no generated certificate to corrupt'

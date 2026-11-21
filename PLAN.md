@@ -649,6 +649,12 @@ pass did not reach.
       bound's slack. The answer here is not a tighter floor but a number that
       is known rather than bounded, which is available whenever the inputs
       are built by this file.
+      landed in two parts: the second is the cert sweep's own floor, which was
+      the loosest of the three at 500 against 728 compared, so 228 inputs
+      could leave the comparison and still report a pass. 728 compared, 288
+      refused and 0 read by derx alone, measured over four freshly generated
+      certificates. Watched red with a planted refusal of a certificate whose
+      signature ends in FF, which moves one input and fails that line alone.
 
 ### Milestone 2: the extensions that are names only
 

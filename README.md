@@ -188,7 +188,7 @@ ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
-ok    cert sweep: the same corruptions through derx cert (1016 inputs: 728 compared, 288 refused, 0 read by derx alone)
+ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 728 compared, 288 refused, 0 read by derx alone)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
@@ -984,7 +984,13 @@ refusal of a BIT STRING declaring 255 unused bits, which moves exactly one,
 is caught by that line and by nothing else in the suite. The equality applies
 while the generated certificate is 508 bytes and the ok line says which of
 the two ran, since a check that quietly weakens itself is worse than the
-floor it replaced. `handcert`'s self-check is the odd one out: it survives because all 40
+floor it replaced.
+
+The cert sweep's floor went the same way, and it was the loosest of the three:
+500 against 728 compared, so 228 inputs could leave the comparison and report
+a pass. 728 compared, 288 refused and 0 read by derx alone, measured over four
+freshly generated certificates. A planted refusal of a certificate whose
+signature ends in FF moves exactly one input and fails that line alone. `handcert`'s self-check is the odd one out: it survives because all 40
 templates it builds parse today, and it is there for the next one that does
 not.
 
