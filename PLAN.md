@@ -656,6 +656,27 @@ pass did not reach.
       certificates. Watched red with a planted refusal of a certificate whose
       signature ends in FF, which moves one input and fails that line alone.
 
+- [x] A required list read off the subject's own output, again: `$EXTSN`.
+      done: the six per-extension comparisons are driven by a list of the six
+      extensions `derx` decodes, so openssl is asked about exactly what we
+      decided to decode and a seventh decoder would be judged by nothing. The
+      new assertion runs the other way round: every `ext=` line `derx` prints
+      a value for has to name an extension openssl was asked about, and both
+      lists have to be non-empty, since two empty sets have no difference
+      either. 6 answered of 6 asked about. Watched red with a seventh decoder
+      planted in `print_ext_value`, printing `URI:planted` for CRL
+      distribution points, which 13 of the trust store's certificates carry:
+      it fails that line and nothing else in the suite.
+      Prophylactic rather than a found defect, and worth saying so. The
+      dispatch in `print_ext_value` cannot answer for a seventh extension
+      today, so this is a guard on the next decoder rather than a bug fixed.
+      Milestone 2's first item is that decoder.
+      why: `zstdf` took its required-construct list from the binary under test
+      and 45 of 128 entries turned out to be tautologies. The same question
+      here has a narrower answer, because each of the six is compared against
+      openssl rather than against derx, but the set is still derx's own, and
+      the thing it cannot see is a decoder nobody wrote an oracle for.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

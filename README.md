@@ -180,6 +180,7 @@ ok    cert extension values: 477 compared, 0 disagreed with openssl
       authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined: 5 multi-line, 0 named  fixtures: 16
       subjectAltName           trust store:   2 agree (floor 1), 1 declined: 0 multi-line, 1 named  fixtures: 1
 ok    per-extension counts: six extensions, each above its own floor
+ok    every extension value derx prints has an oracle (6 of 6 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -223,10 +224,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 365 above this line, the number this file expects
+ok    assertions: 366 above this line, the number this file expects
 ok    elements: 3513 from the fixtures, 9484 from the trust store
 
-367 passed, 0 failed, 0 skipped
+368 passed, 0 failed, 0 skipped
 12997 DER elements compared against openssl asn1parse
 ```
 
@@ -677,6 +678,16 @@ something, that is the safe direction.
   which is the honest minimum below which it is not exercised at all. The
   fixture counts are exact equalities, because those inputs are built by
   `t/run.sh` and nothing outside the repository can move them.
+
+  Those six comparisons are driven by a list of the six extensions `derx`
+  decodes, which is a list taken from the program under test: openssl is asked
+  about exactly the extensions we decided to decode, so a seventh decoder
+  would be judged by nothing at all. One assertion runs the other way round.
+  Every `ext=` line `derx` prints a value for has to name an extension openssl
+  was asked about, and both lists have to be non-empty, since two empty sets
+  have no difference either. Measured: 6 answered of 6 asked about. A planted
+  seventh decoder, printing `URI:planted` for CRL distribution points, fails
+  that line and nothing else.
 
 ## On being wrong
 

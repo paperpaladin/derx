@@ -538,6 +538,10 @@ certfields() { # certfields NAME FILE
 oracle_ext() { # oracle_ext FILE SHORTNAME
 	openssl x509 -in "$1" -inform DER -noout -ext "$2" 2>/dev/null > "$T/e.txt"
 	[ -s "$T/e.txt" ] || return 1
+	# openssl rendered this extension, so it is one the suite has an
+	# oracle for, whether or not the value fits on one line. The name is
+	# openssl's own first line, which is also the name derx prints.
+	sed -n '1{s/: critical$//;s/: *$//;p;}' "$T/e.txt" >> "$T/ora.names"
 	[ "$(wc -l < "$T/e.txt")" -eq 2 ] || return 2
 	awk 'NR == 1 { c = "-"; s = $0
 		       if (sub(/: critical$/, "", s)) c = "critical"
@@ -564,6 +568,26 @@ EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
 # measured, so nine more declines could arrive without failing anything, and
 # its agreement floor of 14 would still be clear at 20 of the 29. A count being
 # under a bound says nothing about what the items are.
+
+# Which extensions derx answered, and which ones anything here asks openssl
+# about. Both lists are accumulated as they go and compared once at the end.
+#
+# The reason they are not the same list: $EXTSN is derx's own set of decoders
+# written out by hand, and every extension-value comparison in this file is
+# driven by it. So a seventh decoder could be added to derx.c and no oracle
+# would ever be pointed at it: openssl is asked about the six because the six
+# are what we decided to decode, which is `zstdf` taking its required-construct
+# list from the binary under test. The guard runs the other way round. Every
+# `ext=` line derx prints a value for must name an extension openssl was asked
+# about, so growing a decoder without growing the oracle fails rather than
+# passing quietly.
+answered() { # answered FILE -- the extensions derx printed a value for
+	sed -E -n 's/^ext=([^:]*):(critical|-):(.*)$/\1\t\3/p' "$1" |
+		awk -F'\t' '$2 != "?" { print $1 }' >> "$T/ans.names"
+}
+: > "$T/ans.names"
+: > "$T/ora.names"
+
 named_decline() { # named_decline SHORTNAME ORACLE_VALUE
 	case $1 in
 	subjectAltName) case $2 in *DirName:*) return 0 ;; esac ;;
@@ -591,6 +615,7 @@ for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dc_$_sn=0 dn_$_sn=0"; done
 certexts() {
 	_n=$1; _f=$2; _cmp=0
 	"$D" cert "$_f" > "$T/d.all" 2>/dev/null
+	answered "$T/d.all"
 	for _sn in $EXTSN; do
 		_o=$(oracle_ext "$_f" "$_sn") || continue
 		_name=${_o%%:*}
@@ -1244,6 +1269,7 @@ if [ "$ncert" -ge 100 ]; then
 	eagree=0; edecline=0; ewrong=0; efirst=''
 	for f in "$T"/corpus/*.der; do
 		"$D" cert "$f" > "$T/d.all" 2>/dev/null || continue
+		answered "$T/d.all"
 		for sn in $EXTSN; do
 			o=$(oracle_ext "$f" "$sn"); st=$?
 			[ "$st" -eq 1 ] && continue
@@ -1436,6 +1462,27 @@ if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
 	ok 'per-extension counts: six extensions, each above its own floor'
+fi
+
+# derx answered only where openssl was asked. See answered() above: the six
+# extensions compared one at a time are the six derx decodes, so the oracle
+# is pointed wherever derx has a decoder and nowhere else, and a seventh
+# decoder would be judged by nothing. Both lists have to be non-empty as
+# well, since two empty sets have no difference either.
+sort -u "$T/ans.names" > "$T/ans.sorted"
+sort -u "$T/ora.names" > "$T/ora.sorted"
+unjudged=$(comm -23 "$T/ans.sorted" "$T/ora.sorted")
+if [ ! -s "$T/ans.sorted" ] || [ ! -s "$T/ora.sorted" ]; then
+	bad 'every extension value derx prints has an oracle' \
+	    "derx answered for $(wc -l < "$T/ans.sorted") extensions and openssl" \
+	    "was asked about $(wc -l < "$T/ora.sorted"): an empty list compares clean"
+elif [ -n "$unjudged" ]; then
+	bad 'every extension value derx prints has an oracle' \
+	    'derx printed a value for an extension nothing in this file compares:' \
+	    "$unjudged" \
+	    'add it to EXTSN with its openssl short name, or print ? for it'
+else
+	ok "every extension value derx prints has an oracle ($(wc -l < "$T/ans.sorted") of $(wc -l < "$T/ora.sorted") extensions answered)"
 fi
 
 # ===========================================================================
@@ -2098,9 +2145,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 365 ]; then
+if [ "$_ran" -ne 366 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 365" \
+	    "$_ran assertions above this line, expected 366" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
