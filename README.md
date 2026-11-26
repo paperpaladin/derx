@@ -279,13 +279,14 @@ while `make overread` fails with `exit 0, no heap-buffer-overflow reported`.
 Both numbers were measured that way, not assumed.
 
 `make test-asan` runs the identical suite under
-`-fsanitize=address,undefined`, including all four sweeps, in about a hundred
-and thirty seconds against a plain run's eighty. Both numbers have moved twice,
-once when `derx cert` was put through the corruption sweep, from forty-five
-and seventy seconds, and again with the exhaustive sweep, from seventy and a
-hundred. 2,805 inputs are two process spawns each. It is not a dependency of `make test`, so
-it is a target somebody has to remember, and the figures here are from running
-it at this commit rather than from the last time they were quoted.
+`-fsanitize=address,undefined`, including all four sweeps, and both runs were
+timed at this commit: 90 seconds plain and 146 sanitized. The pair has moved
+three times, each time because a group of inputs was added rather than because
+anything got slower. 45 and 70 seconds before `derx cert` went through the
+corruption sweep, 70 and 100 after, and these two since the exhaustive sweep,
+whose 2,805 inputs are two process spawns each. It is not a dependency of
+`make test`, so it is a target somebody has to remember, which is why the
+figures here are re-measured rather than quoted from the last time.
 `ASAN_OPTIONS=exitcode=86` is load-bearing and not decoration. A sanitizer
 abort exits 1 by default, the suite asserts exit 1 for "cleanly refused this
 input", and without the override a heap overflow would have scored as a
