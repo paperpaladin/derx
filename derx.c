@@ -1141,6 +1141,18 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		}
 		return 1;
 	}
+	if (strcmp(dotted, "2.5.29.54") == 0) {        /* Inhibit Any Policy */
+		/* RFC 5280 4.2.1.14: the whole value is SkipCerts, an INTEGER,
+		 * and openssl prints the number on one line under the name.
+		 * The shortest of the extensions this format can hold, which
+		 * is why it is the one of the four in milestone 2 that landed
+		 * first. */
+		Hdr s = rd_next(&v, "inhibitAnyPolicy");
+		expect(&s, CLS_UNIV, 2, 0, "inhibitAnyPolicy");
+		rd_end(&v, "inhibitAnyPolicy");
+		printf("%lu", small_int(&s, b));
+		return 1;
+	}
 	if (strcmp(dotted, "2.5.29.14") == 0) {        /* Subject Key Identifier */
 		Hdr s = rd_next(&v, "subjectKeyIdentifier");
 		expect(&s, CLS_UNIV, 4, 0, "subjectKeyIdentifier");

@@ -325,6 +325,13 @@ gen ext-ku         -newkey rsa:2048 -sha256 -days 365 -subj '/CN=ku' \
 	-addext 'basicConstraints=critical,CA:TRUE,pathlen:3'
 gen ext-leaf       -newkey rsa:2048 -sha256 -days 365 -subj '/CN=leaf' \
 	-addext 'basicConstraints=CA:FALSE' -addext 'keyUsage=digitalSignature'
+# inhibitAnyPolicy, the shortest of the extensions that were names only: the
+# whole value is one INTEGER and openssl prints the number on a line of its
+# own under the name, so the one-line ext= format holds it and oracle_ext
+# reads it like the other six. Nothing in /etc/ssl/certs carries one, which
+# is why this fixture is the whole of its coverage.
+gen ext-inhibit    -newkey rsa:2048 -sha256 -days 365 -subj '/CN=inhibit' \
+	-addext 'inhibitAnyPolicy=2'
 # RSASSA-PSS, the one signature algorithm whose parameters carry information.
 # derx prints sigalg=rsassaPss and nothing about the hash, the MGF, the salt
 # length or the trailer field, which openssl's -text spells out on four lines
@@ -553,7 +560,7 @@ oracle_ext() { # oracle_ext FILE SHORTNAME
 }
 
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
-       authorityKeyIdentifier subjectAltName'
+       authorityKeyIdentifier subjectAltName inhibitAnyPolicy'
 
 # Whether a decline is one anything here has named. oracle_ext returned 0 for
 # these, which means openssl rendered the whole value on one line, so the
@@ -636,7 +643,7 @@ certexts() {
 
 for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
-         dn-utf8 dn-multivalue ext-san ext-ku ext-leaf pss; do
+         dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1398,12 +1405,13 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=17
+fxexp_basicConstraints=18
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=17
-fxexp_authorityKeyIdentifier=17
+fxexp_subjectKeyIdentifier=18
+fxexp_authorityKeyIdentifier=18
 fxexp_subjectAltName=1
+fxexp_inhibitAnyPolicy=1
 
 ebad=''
 # Six, counted, not assumed. A per-extension check that iterates $EXTSN cannot
@@ -1416,9 +1424,9 @@ ebad=''
 # running. This line does.
 # shellcheck disable=SC2086
 enames=$(set -- $EXTSN; echo $#)
-if [ "$enames" -ne 6 ]; then
+if [ "$enames" -ne 7 ]; then
 	bad 'per-extension counts' \
-	    "EXTSN names $enames extensions, not the 6 derx decodes:" \
+	    "EXTSN names $enames extensions, not the 7 derx decodes:" \
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
@@ -1438,7 +1446,11 @@ $sn: $x fixture agreements, expected exactly $e"
 	basicConstraints|keyUsage|subjectKeyIdentifier) amin=$((ncert * 4 / 5)) ;;
 	authorityKeyIdentifier)                         amin=$((ncert / 10)) ;;
 	subjectAltName)                                 amin=1 ;;
-	extendedKeyUsage)                               amin=0 ;;
+	# Neither of these appears anywhere in /etc/ssl/certs: a root does
+	# not carry an extendedKeyUsage and none of the 148 has an
+	# inhibitAnyPolicy. A floor of 1 would be a floor that has never
+	# been met, and the fixture equality below is what covers both.
+	extendedKeyUsage|inhibitAnyPolicy)              amin=0 ;;
 	esac
 	# The declines are split by which thing excused them, and neither
 	# column has a ceiling, because a ceiling is the wrong instrument: an
@@ -1461,7 +1473,7 @@ done
 if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
-	ok 'per-extension counts: six extensions, each above its own floor'
+	ok 'per-extension counts: seven extensions, each above its own floor'
 fi
 
 # derx answered only where openssl was asked. See answered() above: the six
@@ -2145,9 +2157,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 366 ]; then
+if [ "$_ran" -ne 369 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 366" \
+	    "$_ran assertions above this line, expected 369" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
