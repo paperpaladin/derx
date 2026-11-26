@@ -165,12 +165,13 @@ oracle cannot make it one.
   already handles all of them as DER. Naming their fields is scope without an
   invariant.
 - A library. One program, two subcommands.
-- Printing every extension. Seven are decoded, and the reason is the same for
-  all seven: openssl renders the whole value on a single line, which is what
+- Printing every extension. Eight are decoded, and the reason is the same for
+  all eight: openssl renders the whole value on a single line, which is what
   makes a per-extension oracle possible. The rest print their name and
   critical flag, which is checked, and `?` for the value, which is honest.
-  This used to say six, with the number doing the work the rule does: the
-  seventh is `inhibitAnyPolicy`, which was in milestone 2 and is one INTEGER.
+  This used to say six, with the number doing the work the rule does. The
+  seventh and eighth are `inhibitAnyPolicy` and `policyConstraints`, both out
+  of milestone 2, and both single-line in openssl's own rendering.
 - An `--lax` or `--ber` flag. Two modes means two contracts, and the second
   one would have openssl's BER behaviour as its spec, a moving target.
 
@@ -708,8 +709,9 @@ pass did not reach.
       section, or decode only the values that need no escaping and keep
       declining the others, which is a decline with a reason rather than a
       decline for want of a decoder.
-- [ ] Name constraints, policy constraints, private key usage period.
-      landed: `inhibitAnyPolicy`, which was the fourth name on this line. The
+- [ ] Name constraints, private key usage period.
+      landed: `inhibitAnyPolicy` and `policyConstraints`, two of the four
+      names this line started with. The
       whole value is one INTEGER, openssl prints the number on a line of its
       own under the extension's name, and `oracle_ext` reads that as a
       one-line value like the other six. A generated fixture is the whole of
@@ -718,19 +720,26 @@ pass did not reach.
       by deleting the decoder: `certexts` fails for the fixture and the
       per-extension counts fail for the row, which is the pair that catches a
       decoder going missing.
-      remains: three, and the claim that all four have a single-line openssl
-      rendering was only true of two. Measured. `policyConstraints` prints
-      `Require Explicit Policy:3, Inhibit Policy Mapping:1` on one line with
-      both fields present, so it is next and needs no new format.
-      `nameConstraints` prints `Permitted:` and then one line per subtree, so
-      it needs the multi-line form the three extensions above want.
+      `policyConstraints` is two optional IMPLICIT SkipCerts and openssl
+      prints both on one line with a comma between them, measured with each
+      field alone and with both. Three shapes, three fixtures, because a
+      missing optional field is where a decoder reads the next element as the
+      one it expected: watched red by dropping the tag test on the first
+      field, which makes the inhibit-only fixture read
+      `Inhibit Policy Mapping:2` as `Require Explicit Policy:2`, and that
+      fixture is the only one of the three that sees it.
+      remains: two, and the claim that all four have a single-line openssl
+      rendering was only true of three. Measured. `nameConstraints` prints
+      `Permitted:` and then one line per subtree, so it needs the multi-line
+      form the three extensions above want.
       `privateKeyUsagePeriod` has no fixture route at all: `openssl req
       -addext privateKeyUsagePeriod=...` refuses the argument, so there is
       nothing to generate one with and nothing in the trust store carries
       one. That one is blocked on a way to build the bytes, which means
       `handcert` or an `asn1parse -genstr` template rather than the generator.
-      why: the two that are left and have a route are an afternoon each with
-      an oracle already in place.
+      why: what is left is one extension needing a format change and one
+      needing a way to build the bytes, so neither is the afternoon this item
+      described when it had four names on it.
 
 ### Milestone 3: beyond the certificate
 

@@ -693,8 +693,12 @@ static void expect(const Hdr *h, unsigned cls, unsigned tag, int cons,
 }
 
 /* A small non-negative INTEGER: version numbers, path lengths. */
-static unsigned long small_int(const Hdr *h, const uint8_t *b) {
-	expect(h, CLS_UNIV, 2, 0, "integer");
+/* The content of an INTEGER as a number, without looking at the tag. Split
+ * out of small_int() for the IMPLICIT [0] and [1] SkipCerts inside a
+ * policyConstraints, which are INTEGERs that do not say so: a context tag
+ * replaces the universal one, and the DER rules on the content are the same
+ * rules. int_check() rejects a zero length before p[0] is read. */
+static unsigned long int_value(const Hdr *h, const uint8_t *b) {
 	const uint8_t *p = content(h, b);
 	int_check(p, h->len);
 	if (p[0] & 0x80) die("negative INTEGER where a count was expected");
@@ -703,6 +707,11 @@ static unsigned long small_int(const Hdr *h, const uint8_t *b) {
 	unsigned long v = 0;
 	for (size_t i = 0; i < h->len; i++) v = (v << 8) | p[i];
 	return v;
+}
+
+static unsigned long small_int(const Hdr *h, const uint8_t *b) {
+	expect(h, CLS_UNIV, 2, 0, "integer");
+	return int_value(h, b);
 }
 
 /* The dotted form of an OBJECT, into caller-supplied storage. */
@@ -1152,6 +1161,44 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		rd_end(&v, "inhibitAnyPolicy");
 		printf("%lu", small_int(&s, b));
 		return 1;
+	}
+	if (strcmp(dotted, "2.5.29.36") == 0) {        /* Policy Constraints */
+		/* RFC 5280 4.2.1.11: SEQUENCE of two optional IMPLICIT
+		 * SkipCerts, [0] requireExplicitPolicy and [1]
+		 * inhibitPolicyMapping. openssl keeps both on one line with a
+		 * comma between them, measured with each field alone and with
+		 * both, so the one-line format holds every shape this
+		 * extension has. */
+		Hdr s = rd_next(&v, "policyConstraints");
+		expect(&s, CLS_UNIV, 16, 1, "policyConstraints");
+		rd_end(&v, "policyConstraints");
+		Rd i = rd_in(&v, &s);
+		int printed = 0;
+		if (rd_more(&i)) {
+			Hdr h = rd_peek(&i, "policyConstraints");
+			if (h.cls == CLS_CONT && h.tag == 0 && !h.cons) {
+				rd_next(&i, "requireExplicitPolicy");
+				printf("Require Explicit Policy:%lu",
+				       int_value(&h, b));
+				printed = 1;
+			}
+		}
+		if (rd_more(&i)) {
+			Hdr h = rd_next(&i, "inhibitPolicyMapping");
+			if (h.cls != CLS_CONT || h.tag != 1 || h.cons)
+				die("policyConstraints: expected [1] primitive at %zu",
+				    h.off);
+			printf("%sInhibit Policy Mapping:%lu",
+			       printed ? ", " : "", int_value(&h, b));
+			printed = 1;
+		}
+		rd_end(&i, "policyConstraints");
+		/* RFC 5280 forbids an empty one and nothing here can build
+		 * one: openssl's generator will not emit it, so there is no
+		 * input to measure what openssl prints for it. Declined
+		 * rather than refused, since a refusal with no oracle behind
+		 * it would be a divergence derx invented. */
+		return printed;
 	}
 	if (strcmp(dotted, "2.5.29.14") == 0) {        /* Subject Key Identifier */
 		Hdr s = rd_next(&v, "subjectKeyIdentifier");

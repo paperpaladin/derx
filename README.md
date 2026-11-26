@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **13,042 DER elements** compare identically, of which 9,484 come
+Currently **13,177 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -180,8 +180,9 @@ ok    cert extension values: 477 compared, 0 disagreed with openssl
       authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined: 5 multi-line, 0 named  fixtures: 18
       subjectAltName           trust store:   2 agree (floor 1), 1 declined: 0 multi-line, 1 named  fixtures: 1
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 1
-ok    per-extension counts: seven extensions, each above its own floor
-ok    every extension value derx prints has an oracle (7 of 7 extensions answered)
+      policyConstraints        trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 3
+ok    per-extension counts: eight extensions, each above its own floor
+ok    every extension value derx prints has an oracle (8 of 8 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -225,11 +226,11 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 369 above this line, the number this file expects
-ok    elements: 3558 from the fixtures, 9484 from the trust store
+ok    assertions: 378 above this line, the number this file expects
+ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-371 passed, 0 failed, 0 skipped
-13042 DER elements compared against openssl asn1parse
+380 passed, 0 failed, 0 skipped
+13177 DER elements compared against openssl asn1parse
 ```
 
 The last sixteen lines are the suite checking itself. Fourteen of them run an
@@ -423,15 +424,16 @@ This is the half of the document that matters.
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
 - The other extensions are names only. CRL distribution points,
-  certificate policies, authority information access, name constraints, policy
-  constraints, private key usage period, Netscape cert type: the extension's
-  name and critical flag are printed and compared, and the value prints as `?`.
-  `inhibitAnyPolicy` has come off that list: the whole value is one INTEGER
-  and openssl prints the number on one line, so the format holds it and the
-  per-extension oracle reads it like the other six. Nothing in
-  `/etc/ssl/certs` carries one, so a generated fixture is the whole of its
-  coverage, and its trust-store floor is 0 for the same reason
-  `extendedKeyUsage`'s is.
+  certificate policies, authority information access, name constraints,
+  private key usage period, Netscape cert type: the extension's name and
+  critical flag are printed and compared, and the value prints as `?`.
+  `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
+  openssl renders both on a single line and the format therefore holds them.
+  The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
+  which openssl prints with a comma between them when both are there, so it
+  has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so
+  generated fixtures are the whole of their coverage and both trust-store
+  floors are 0, for the same reason `extendedKeyUsage`'s is.
 - No CRLs, no PKCS#7, no PKCS#12, no OCSP, no CSR field printing. `derx
   cert` refuses a certificate request, and the suite asserts that it does.
 - The two obsolete unique identifiers are skipped: their content is read far
@@ -685,13 +687,13 @@ something, that is the safe direction.
   fixture counts are exact equalities, because those inputs are built by
   `t/run.sh` and nothing outside the repository can move them.
 
-  Those seven comparisons are driven by a list of the extensions `derx`
+  Those eight comparisons are driven by a list of the extensions `derx`
   decodes, which is a list taken from the program under test: openssl is asked
   about exactly the extensions we decided to decode, so a seventh decoder
   would be judged by nothing at all. One assertion runs the other way round.
   Every `ext=` line `derx` prints a value for has to name an extension openssl
   was asked about, and both lists have to be non-empty, since two empty sets
-  have no difference either. Measured: 7 answered of 7 asked about. A planted
+  have no difference either. Measured: 8 answered of 8 asked about. A planted
   seventh decoder, printing `URI:planted` for CRL distribution points, fails
   that line and nothing else.
 
