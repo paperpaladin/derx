@@ -1712,18 +1712,23 @@ fi
 # One byte of a real certificate replaced by 00 and by FF, at every offset.
 # Corrupting a length or a tag in place is how you reach a code path that the
 # structurally-valid corpus never touches.
-mkdir -p "$T/mut"
-if [ -f "$full" ]; then
-	k=0
-	while [ "$k" -lt "$size" ]; do
-		for v in 00 ff; do
-			cp "$full" "$T/mut/$k-$v"
-			der "$T/byte" "$v"
-			dd if="$T/byte" of="$T/mut/$k-$v" bs=1 seek="$k" \
+mkcorrupt() { # mkcorrupt FILE DIR -- 00 and FF at every offset of FILE
+	_cf=$1; _cd=$2
+	mkdir -p "$_cd"
+	_cs=$(wc -c < "$_cf"); _ck=0
+	while [ "$_ck" -lt "$_cs" ]; do
+		for _cv in 00 ff; do
+			cp "$_cf" "$_cd/$_ck-$_cv"
+			der "$T/byte" "$_cv"
+			dd if="$T/byte" of="$_cd/$_ck-$_cv" bs=1 seek="$_ck" \
 				count=1 conv=notrunc status=none
 		done
-		k=$((k + 1))
+		_ck=$((_ck + 1))
 	done
+}
+mkdir -p "$T/mut"
+if [ -f "$full" ]; then
+	mkcorrupt "$full" "$T/mut"
 	# Measured over six freshly generated certificates: 508 bytes each,
 	# 124 of the 1016 corruptions refused and 892 still parsed, the same
 	# three numbers every time, since the split follows the structure and
@@ -1883,6 +1888,30 @@ if [ -f "$full" ]; then
 else
 	skipt 'cert sweep: the same corruptions through derx cert' \
 	      'no generated certificate to corrupt'
+fi
+
+# The same again on an Ed25519 certificate, because one certificate is one key
+# algorithm. Everything above corrupts an RSA certificate, so the branch that
+# reads an RSAPublicKey has been through 1,016 corruptions and the two
+# branches beside it through none: the EC one takes its key size from the
+# curve OID and the Ed25519 one prints keybits=- because openssl states no
+# size. Ed25519 is the one chosen here because openssl holds its key to a
+# fixed 32 bytes, so it is where openssl is most likely to refuse a key derx
+# will read -- which is the class this group exists to keep at zero.
+#
+# Measured at 316 bytes: 372 compared, 260 refused, 0 read by derx alone. The
+# EC certificate was measured the same way by hand and gives 0 as well, and
+# is not in the suite, because 632 more inputs are another twelve seconds for
+# a branch that reads no key material at all.
+if [ -f "$T/ed25519.der" ]; then
+	mkcorrupt "$T/ed25519.der" "$T/mut-ed"
+	edsize=$(wc -c < "$T/ed25519.der")
+	if [ "$edsize" -eq 316 ]; then ecmp=372; eref=260; else ecmp=''; eref=''; fi
+	certsweep "cert sweep: an Ed25519 certificate's corruptions" "$T/mut-ed" \
+	          300 "$ecmp" "$eref"
+else
+	skipt "cert sweep: an Ed25519 certificate's corruptions" \
+	      'no Ed25519 certificate to corrupt'
 fi
 
 # ===========================================================================
@@ -2172,9 +2201,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 378 ]; then
+if [ "$_ran" -ne 379 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 378" \
+	    "$_ran assertions above this line, expected 379" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

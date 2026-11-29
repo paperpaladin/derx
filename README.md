@@ -114,6 +114,19 @@ be imitating one program's habits.
    2, never a signal, never a sanitizer abort. openssl has an opinion about
    what bytes mean. It has none about whether we read outside them.
 
+   And one certificate is one key algorithm. Everything above corrupts an RSA
+   certificate, so the branch reading an `RSAPublicKey` has been through 1,016
+   corruptions and the two beside it through none. An Ed25519 certificate goes
+   through the same cert sweep now, 632 inputs, 372 compared and 0 read by
+   `derx` alone, because openssl holds an Ed25519 key to a fixed 32 bytes and
+   that is where it is likeliest to refuse a key `derx` would read. It found
+   nothing, and the reason is worth keeping: a single-byte corruption cannot
+   produce a short key with intact framing, because changing a length byte
+   breaks the lengths around it. So that group is a guard over a second key
+   algorithm's fields rather than a group that found something, and it costs
+   about ten seconds. The EC certificate was measured the same way by hand, also
+   0, and is not in the suite.
+
    Which was all that was asked of those 1,016 for as long as they existed.
    892 of them are parsed by `derx` and their element listings were compared
    with nothing, while the nine `derx cert` field lines of the same files were
@@ -192,6 +205,7 @@ ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
 ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 728 compared, 288 refused, 0 read by derx alone)
+ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 372 compared, 260 refused, 0 read by derx alone)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
@@ -226,10 +240,10 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 378 above this line, the number this file expects
+ok    assertions: 379 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-380 passed, 0 failed, 0 skipped
+381 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -280,11 +294,12 @@ Both numbers were measured that way, not assumed.
 
 `make test-asan` runs the identical suite under
 `-fsanitize=address,undefined`, including all four sweeps, and both runs were
-timed at this commit: 90 seconds plain and 146 sanitized. The pair has moved
-three times, each time because a group of inputs was added rather than because
+timed at this commit: 95 seconds plain and 163 sanitized. The pair has moved
+four times, each time because a group of inputs was added rather than because
 anything got slower. 45 and 70 seconds before `derx cert` went through the
-corruption sweep, 70 and 100 after, and these two since the exhaustive sweep,
-whose 2,805 inputs are two process spawns each. It is not a dependency of
+corruption sweep, 70 and 100 after, 90 and 146 with the exhaustive sweep,
+whose 2,805 inputs are two process spawns each, and these two with the
+Ed25519 cert sweep's 632. It is not a dependency of
 `make test`, so it is a target somebody has to remember, which is why the
 figures here are re-measured rather than quoted from the last time.
 `ASAN_OPTIONS=exitcode=86` is load-bearing and not decoration. A sanitizer

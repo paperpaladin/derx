@@ -680,6 +680,26 @@ pass did not reach.
       openssl rather than against derx, but the set is still derx's own, and
       the thing it cannot see is a decoder nobody wrote an oracle for.
 
+- [x] One certificate is one key algorithm: the cert sweep's single fixture.
+      done: every sweep corrupts the RSA certificate, so the branch reading an
+      `RSAPublicKey` had been through 1,016 corruptions and the two beside it
+      through none. An Ed25519 certificate goes through `certsweep` as well
+      now: 632 inputs, exactly 372 compared, 260 refused, 0 read by derx
+      alone. Ed25519 rather than EC because openssl holds that key to a fixed
+      32 bytes, which is where it is likeliest to refuse a key derx would
+      read.
+      It found nothing, and the reason belongs with the result: a single-byte
+      corruption cannot produce a short key with intact framing, because
+      changing a length byte breaks the lengths around it. So this is a guard
+      over a second key algorithm's nine fields rather than a find, and it
+      costs about ten seconds of the run. Watched red by deleting the
+      subjectPublicKey unused-bits rule, which both cert sweeps catch. The EC
+      certificate was measured the same way by hand, also 0, and is left out.
+      why: the same sampling question as the byte values, asked about which
+      fixture rather than which value. The answer came out weaker, and saying
+      so is the point: a negative result measured is worth more than a sweep
+      nobody sized.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate
