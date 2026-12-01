@@ -226,6 +226,8 @@ ok    differential fuzzer, 600 mutants
 ok    fuzzer: mutant i is a pure function of (seed, i)
 ok    the oracle read the stdin fixture (36 elements, 9 fields)
 ok    stdin arriving one byte at a time reads the same
+ok    a directory is an I/O error, not an empty file
+ok    a write that cannot be written is a refusal (openssl exits 0)
 ok    harness: agree fails on a differing OBJECT value
 ok    harness: agree fails when both programs refuse the input
 ok    harness: reject fails when derx accepts the input
@@ -240,12 +242,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2941 logged, each matching exactly one of 67 formats
-ok    refusals: 47 of 67 reached, the rest the written-down set
+ok    refusals: 2943 logged, each matching exactly one of 67 formats
+ok    refusals: 49 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-383 passed, 0 failed, 0 skipped
+385 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -609,14 +611,13 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-47 of the 67 are reached by the 2,941 refusals a run provokes. The other
-twenty are written down in `t/run.sh` entry by entry rather than left as a
+49 of the 67 are reached by the 2,943 refusals a run provokes. The other
+eighteen are written down in `t/run.sh` entry by entry rather than left as a
 ratio, so a new refusal with no test fails the suite instead of moving a
 percentage:
 
 ```
 out of memory
-read error on %s
 truncated at %zu: no identifier octet
 OID longer than %d characters
 first OID arc wider than 64 bits
@@ -634,12 +635,20 @@ keyUsage declares %u unused bits
 policyConstraints: expected [1] primitive at %zu
 empty input: no certificate
 subjectPublicKey: empty BIT STRING
-write error
 ```
 
-Two of those are allocation and I/O failures no input can cause from here;
+`out of memory` is the only one of those that no input can cause from here;
 the rest are bounds and syntax checks that nothing in the suite has ever
-aimed a file at. The check is copied from `sqlr`, where the same measurement
+aimed a file at.
+
+Two came off that list immediately. `fread` on a directory fails rather than
+returning zero bytes, so `derx parse DIR` is `read error on DIR` and openssl
+asn1parse exits 1 on the same path. And `derx parse FILE > /dev/full` is
+`write error`: derx prints as it parses and checks `fflush` at the end, so
+without that check a full disk would be an exit 0 with most of the output
+missing. openssl exits 0 there, which is the one place in this suite where
+derx refuses and the oracle does not notice anything, so that status is
+asserted as a fact about openssl rather than used as the judgement. The check is copied from `sqlr`, where the same measurement
 came out at 28 of 68.
 
 The matching credits the most specific format when two could have produced a

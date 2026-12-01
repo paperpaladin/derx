@@ -2080,6 +2080,42 @@ else
 	fi
 fi
 
+# Two refusals about the file and the output stream rather than about the
+# bytes in between. The coverage check in section 12 named both: neither was
+# reached by any of the 2,941 refusals the run printed.
+#
+# fread on a directory fails rather than returning zero bytes, so ferror()
+# fires and slurp() refuses. openssl asn1parse exits 1 on the same path, so
+# this is a shared refusal and reject() asserts that too.
+reject 'a directory is an I/O error, not an empty file' "$T"
+
+# A write that fails has to be a refusal. derx prints as it parses and checks
+# fflush at the end, so without that check a full disk is an exit 0 with most
+# of the output missing. openssl exits 0 here, which is the one case in this
+# file where derx refuses and the oracle does not even notice, so the status
+# below is asserted against openssl rather than compared with it.
+if [ -w /dev/full ]; then
+	"$D" parse "$T/h-base.der" > /dev/full 2> "$T/c.err"; _ws=$?
+	keep "$T/c.err"
+	openssl asn1parse -i -in "$T/h-base.der" -inform DER > /dev/full 2>&1
+	_os=$?
+	if [ "$_ws" -ne 1 ]; then
+		bad 'a write that cannot be written is a refusal' \
+		    "want exit 1, got $_ws" "$(cat "$T/c.err")"
+	elif ! grep -q '^derx: write error' "$T/c.err"; then
+		bad 'a write that cannot be written is a refusal' \
+		    'exit 1 with no write error on stderr' "$(cat "$T/c.err")"
+	elif [ "$_os" -ne 0 ]; then
+		bad 'a write that cannot be written is a refusal' \
+		    "openssl exited $_os, where it used to exit 0" \
+		    'the divergence this records has gone, so the README is wrong'
+	else
+		ok 'a write that cannot be written is a refusal (openssl exits 0)'
+	fi
+else
+	skipt 'a write that cannot be written is a refusal' 'no /dev/full here'
+fi
+
 # ===========================================================================
 # 11. the harness's own failure paths
 # ===========================================================================
@@ -2334,7 +2370,6 @@ fi
 # test; adding one means a new refusal arrived with nothing aimed at it.
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
-read error on %s
 truncated at %zu: no identifier octet
 OID longer than %d characters
 first OID arc wider than 64 bits
@@ -2352,7 +2387,6 @@ keyUsage declares %u unused bits
 policyConstraints: expected [1] primitive at %zu
 empty input: no certificate
 subjectPublicKey: empty BIT STRING
-write error
 UNREACHED
 if cmp -s "$T/cov.want" "$T/cov.got"; then
 	ok "refusals: $covreach of $covtot reached, the rest the written-down set"
@@ -2383,9 +2417,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 381 ]; then
+if [ "$_ran" -ne 383 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 381" \
+	    "$_ran assertions above this line, expected 383" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
