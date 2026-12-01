@@ -902,6 +902,22 @@ handcert "$T/h-surrogate.der" 1e 04 d8 00 dc 00
 certreject 'cert: BMPString containing a surrogate' "$T/h-surrogate.der"
 handcert "$T/h-overlong.der" 0c 02 c0 af
 certreject 'cert: overlong UTF-8 encoding' "$T/h-overlong.der"
+# The five str_cp() refusals the coverage check named as unreached. The four
+# above were the only ones with a file aimed at them, and they are all in the
+# same function: the two length rules and the three code-point rules were
+# compiled and never executed.
+handcert "$T/h-univ-odd.der" 1c 03 00 00 61
+certreject 'cert: UniversalString length not a multiple of 4' "$T/h-univ-odd.der"
+handcert "$T/h-univ-big.der" 1c 04 00 11 00 00
+certreject 'cert: UniversalString code point above U+10FFFF' "$T/h-univ-big.der"
+handcert "$T/h-univ-sur.der" 1c 04 00 00 d8 00
+certreject 'cert: UniversalString holding a surrogate' "$T/h-univ-sur.der"
+handcert "$T/h-utf8-trunc.der" 0c 02 61 c3
+certreject 'cert: UTF8String ending mid-character' "$T/h-utf8-trunc.der"
+handcert "$T/h-utf8-cont.der" 0c 03 61 c3 61
+certreject 'cert: UTF8String with a byte that is not a continuation' "$T/h-utf8-cont.der"
+handcert "$T/h-utf8-sur.der" 0c 03 ed a0 80
+certreject 'cert: UTF8String encoding a surrogate' "$T/h-utf8-sur.der"
 # Attribute values that are not string types. openssl's X509_NAME template
 # draws its line in an odd place -- its ASN1_PRINTABLE mask takes BIT STRING
 # and SEQUENCE and dumps them as hex, but refuses INTEGER and VisibleString
@@ -2375,11 +2391,6 @@ OID longer than %d characters
 first OID arc wider than 64 bits
 OID arc wider than %d decimal digits
 INTEGER too large for a count at %zu
-UniversalString length is not a multiple of 4
-UniversalString code point U+%lX is not a character
-UTF8String: truncated character
-UTF8String: byte %02X is not a continuation
-UTF8String: U+%lX is not a character
 %s: timestamp is not a date at %zu
 %s: BOOLEAN %02X, DER allows only 00 or FF
 keyUsage BIT STRING has no unused-bits octet
@@ -2417,9 +2428,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 383 ]; then
+if [ "$_ran" -ne 389 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 383" \
+	    "$_ran assertions above this line, expected 389" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

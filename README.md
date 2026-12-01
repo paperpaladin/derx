@@ -242,12 +242,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2943 logged, each matching exactly one of 67 formats
-ok    refusals: 49 of 67 reached, the rest the written-down set
+ok    refusals: 2958 logged, each matching exactly one of 67 formats
+ok    refusals: 54 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-385 passed, 0 failed, 0 skipped
+391 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -611,8 +611,8 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-49 of the 67 are reached by the 2,943 refusals a run provokes. The other
-eighteen are written down in `t/run.sh` entry by entry rather than left as a
+54 of the 67 are reached by the 2,958 refusals a run provokes. The other
+thirteen are written down in `t/run.sh` entry by entry rather than left as a
 ratio, so a new refusal with no test fails the suite instead of moving a
 percentage:
 
@@ -623,11 +623,6 @@ OID longer than %d characters
 first OID arc wider than 64 bits
 OID arc wider than %d decimal digits
 INTEGER too large for a count at %zu
-UniversalString length is not a multiple of 4
-UniversalString code point U+%lX is not a character
-UTF8String: truncated character
-UTF8String: byte %02X is not a continuation
-UTF8String: U+%lX is not a character
 %s: timestamp is not a date at %zu
 %s: BOOLEAN %02X, DER allows only 00 or FF
 keyUsage BIT STRING has no unused-bits octet
@@ -648,7 +643,15 @@ asn1parse exits 1 on the same path. And `derx parse FILE > /dev/full` is
 without that check a full disk would be an exit 0 with most of the output
 missing. openssl exits 0 there, which is the one place in this suite where
 derx refuses and the oracle does not notice anything, so that status is
-asserted as a fact about openssl rather than used as the judgement. The check is copied from `sqlr`, where the same measurement
+asserted as a fact about openssl rather than used as the judgement.
+
+Five more were the same function. `str_cp()` decodes one character of a
+directory string, and the four refusals with fixtures (the odd-length
+BMPString, the surrogate in one, the bad UTF-8 lead byte, the overlong
+encoding) were the only four of its nine that anything reached. The two
+UniversalString length and code-point rules and the three remaining
+UTF8String rules now have a hand-built certificate each, all six refused by
+openssl as well. The check is copied from `sqlr`, where the same measurement
 came out at 28 of 68.
 
 The matching credits the most specific format when two could have produced a
