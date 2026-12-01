@@ -240,20 +240,24 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    assertions: 379 above this line, the number this file expects
+ok    refusals: 2941 logged, each matching exactly one of 67 formats
+ok    refusals: 47 of 67 reached, the rest the written-down set
+ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-381 passed, 0 failed, 0 skipped
+383 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
-The last sixteen lines are the suite checking itself. Fourteen of them run an
+The last eighteen lines are the suite checking itself. Fourteen of them run an
 assertion against an input, or against a stub program, chosen to make that
 assertion fail, and require it to fail: a check that has never been seen to
 report a failure may be checking nothing, and ten of twenty mutations to
-`t/run.sh` used to leave it green. The fifteenth is the number of assertions
+`t/run.sh` used to leave it green. Two are the refusal coverage described in
+[Every refusal derx can print](#every-refusal-derx-can-print). The
+seventeenth is the number of assertions
 the file ran, compared against a literal, because a group that stops running
-leaves nothing behind but a smaller number. The sixteenth splits the element
+leaves nothing behind but a smaller number. The last one splits the element
 total into the part the fixtures produce and the part that comes from
 whatever is in `/etc/ssl/certs`, so the share that moves with the machine is
 visible and the share that does not can have a floor. Both are in
@@ -595,6 +599,56 @@ The last group is the one worth defending. `derx` is narrower than openssl
 about distinguished names on purpose: it never prints a name openssl would have
 refused to read. For a tool whose output somebody might compare against
 something, that is the safe direction.
+
+## Every refusal derx can print
+
+`derx` refuses in one way: `die()`, with a format string written at the call
+site. There are 67 distinct ones. `t/run.sh` reads them out of `derx.c`, turns
+each into a pattern, and matches them against every refusal the run printed,
+including the ones `t/fuzz.py` provoked, which is most of them. What comes out
+is the set of error paths that compile and that no input in the suite
+executes.
+
+47 of the 67 are reached by the 2,941 refusals a run provokes. The other
+twenty are written down in `t/run.sh` entry by entry rather than left as a
+ratio, so a new refusal with no test fails the suite instead of moving a
+percentage:
+
+```
+out of memory
+read error on %s
+truncated at %zu: no identifier octet
+OID longer than %d characters
+first OID arc wider than 64 bits
+OID arc wider than %d decimal digits
+INTEGER too large for a count at %zu
+UniversalString length is not a multiple of 4
+UniversalString code point U+%lX is not a character
+UTF8String: truncated character
+UTF8String: byte %02X is not a continuation
+UTF8String: U+%lX is not a character
+%s: timestamp is not a date at %zu
+%s: BOOLEAN %02X, DER allows only 00 or FF
+keyUsage BIT STRING has no unused-bits octet
+keyUsage declares %u unused bits
+policyConstraints: expected [1] primitive at %zu
+empty input: no certificate
+subjectPublicKey: empty BIT STRING
+write error
+```
+
+Two of those are allocation and I/O failures no input can cause from here;
+the rest are bounds and syntax checks that nothing in the suite has ever
+aimed a file at. The check is copied from `sqlr`, where the same measurement
+came out at 28 of 68.
+
+The matching credits the most specific format when two could have produced a
+line: `%s: %u unused bits, at most 7 are possible` and `signatureValue: %u
+unused bits, at most 7 are possible` are different call sites and a
+`signatureValue` refusal matches both patterns. A line matching two formats
+equally well, or matching none at all, fails the run, because the first means
+the reached set is larger than the paths that ran and the second means the
+extraction has stopped seeing part of `derx.c`.
 
 ## Where the tests are still weak
 

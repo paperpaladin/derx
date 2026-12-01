@@ -27,6 +27,24 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=${1:-$ROOT/derx}
 T=$ROOT/t/tmp
 
+# Every refusal derx printed during this run, appended. The coverage check
+# in section 12 compares these against the format strings in derx.c, so an
+# error path that is compiled and never executed is a name on a list rather
+# than a gap in a ratio.
+#
+# REALD is the program under test. The guard assertions at the end run the
+# harness against stubs, one of which prints a line beginning "derx: " that
+# no format in derx.c can produce, and logging it would make the coverage
+# check unable to insist that every line it reads is one derx can emit.
+REALD=$D
+ERRLOG=$T/all.err
+# t/fuzz.py appends to its own file rather than this one: it buffers its
+# writes, so sharing a file with the cat below would eventually tear a line
+# in half and the check would read a refusal derx cannot print.
+DERX_ERRLOG=$T/fuzz.err
+export DERX_ERRLOG
+keep() { [ "$D" = "$REALD" ] && cat "$1" >> "$ERRLOG"; :; }
+
 pass=0; fail=0; skip=0; elements=0
 # The trust store's share of $elements, kept apart so the fixtures' share can
 # be asserted on its own: 9,484 of the 12,891 come from /etc/ssl/certs and
@@ -56,6 +74,7 @@ echo
 
 rm -rf "$T"
 mkdir -p "$T/corpus" || exit 2
+: > "$ERRLOG"
 
 # der FILE HEXBYTE...   write raw bytes. /bin/sh here is dash, whose printf
 # has no \xNN, so the hex is converted to octal escapes first. Hand-built DER
@@ -76,7 +95,7 @@ der() {
 # ---------------------------------------------------------------------------
 agree() {
 	_n=$1; _f=$2
-	"$D" parse "$_f" > "$T/a.out" 2> "$T/a.err"; _ds=$?
+	"$D" parse "$_f" > "$T/a.out" 2> "$T/a.err"; _ds=$?; keep "$T/a.err"
 	openssl asn1parse -i -in "$_f" -inform DER > "$T/b.out" 2>/dev/null; _os=$?
 	if [ "$_ds" -ne 0 ]; then
 		bad "$_n" "derx rejected it (exit $_ds)" "$(cat "$T/a.err")"; return
@@ -100,7 +119,7 @@ agree() {
 # records whether this is a shared judgement or ours alone.
 reject() {
 	_n=$1; _f=$2; _want=${3:-1}
-	"$D" parse "$_f" > "$T/a.out" 2> "$T/a.err"; _ds=$?
+	"$D" parse "$_f" > "$T/a.out" 2> "$T/a.err"; _ds=$?; keep "$T/a.err"
 	openssl asn1parse -i -in "$_f" -inform DER >/dev/null 2>&1; _os=$?
 	if [ "$_ds" -ne 1 ]; then
 		bad "$_n" "want derx exit 1, got $_ds" "$(cat "$T/a.err")"; return
@@ -417,7 +436,7 @@ else
 	cbad=0; cfirst=''
 	celem=0
 	for f in "$T"/corpus/*.der; do
-		"$D" parse "$f" > "$T/a.out" 2>"$T/a.err"
+		"$D" parse "$f" > "$T/a.out" 2>"$T/a.err"; keep "$T/a.err"
 		openssl asn1parse -i -in "$f" -inform DER > "$T/b.out" 2>/dev/null
 		if cmp -s "$T/a.out" "$T/b.out"; then
 			celem=$((celem + $(wc -l < "$T/b.out")))
@@ -526,8 +545,9 @@ oracle_extnames() {
 
 certfields() { # certfields NAME FILE
 	_n=$1; _f=$2
-	if ! "$D" cert "$_f" > "$T/d.all" 2> "$T/d.err"; then
-		bad "$_n" "derx cert exited $?" "$(cat "$T/d.err")"; return
+	"$D" cert "$_f" > "$T/d.all" 2> "$T/d.err"; _cs=$?; keep "$T/d.err"
+	if [ "$_cs" -ne 0 ]; then
+		bad "$_n" "derx cert exited $_cs" "$(cat "$T/d.err")"; return
 	fi
 	grep -v '^ext=' "$T/d.all" > "$T/d.out"
 	oracle_fields "$_f" > "$T/o.out"
@@ -634,7 +654,7 @@ for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dc_$_sn=0 dn_$_sn=0"; done
 # fail here.
 certexts() {
 	_n=$1; _f=$2; _cmp=0
-	"$D" cert "$_f" > "$T/d.all" 2>/dev/null
+	"$D" cert "$_f" > "$T/d.all" 2>>"$ERRLOG"
 	answered "$T/d.all"
 	for _sn in $EXTSN; do
 		_o=$(oracle_ext "$_f" "$_sn") || continue
@@ -862,7 +882,7 @@ certfields 'cert fields: UTF8String high bytes escape individually' "$T/h-utf8.d
 # openssl's refusal, so "we agree it is unreadable" is measured.
 certreject() { # certreject NAME FILE
 	_n=$1; _f=$2
-	"$D" cert "$_f" >/dev/null 2>"$T/d.err"; _ds=$?
+	"$D" cert "$_f" >/dev/null 2>"$T/d.err"; _ds=$?; keep "$T/d.err"
 	openssl x509 -in "$_f" -inform DER -noout -subject >/dev/null 2>&1; _os=$?
 	if [ "$_ds" -ne 1 ]; then
 		bad "$_n" "want derx exit 1, got $_ds" "$(cat "$T/d.err")"
@@ -896,7 +916,7 @@ certreject 'cert: VisibleString attribute value, refused by both' "$T/h-visval.d
 
 certstricter() { # certstricter NAME FILE -- openssl reads it, derx will not
 	_n=$1; _f=$2
-	"$D" cert "$_f" >/dev/null 2>"$T/d.err"; _ds=$?
+	"$D" cert "$_f" >/dev/null 2>"$T/d.err"; _ds=$?; keep "$T/d.err"
 	openssl x509 -in "$_f" -inform DER -noout -subject >/dev/null 2>&1; _os=$?
 	if [ "$_ds" -ne 1 ]; then
 		bad "$_n" "want derx exit 1, got $_ds" "$(cat "$T/d.err")"
@@ -1237,7 +1257,7 @@ for f in csr rsakey pkcs8 eckey ecparam; do
 		      'the fixture was not generated'
 		continue
 	fi
-	"$D" cert "$T/$f.der" >/dev/null 2>"$T/d.err"; s=$?
+	"$D" cert "$T/$f.der" >/dev/null 2>"$T/d.err"; s=$?; keep "$T/d.err"
 	if [ "$s" -eq 1 ] && grep -q '^derx: ' "$T/d.err"; then
 		ok "cert: refuses a $f, which is DER but not a certificate"
 	else
@@ -1252,7 +1272,7 @@ done
 if [ "$ncert" -ge 100 ]; then
 	fbad=0; ffirst=''; fcnt=0
 	for f in "$T"/corpus/*.der; do
-		"$D" cert "$f" > "$T/d.all" 2>/dev/null || { fbad=$((fbad + 1))
+		"$D" cert "$f" > "$T/d.all" 2>>"$ERRLOG" || { fbad=$((fbad + 1))
 			[ -n "$ffirst" ] || ffirst="$f (derx cert failed)"; continue; }
 		grep -v '^ext=' "$T/d.all" > "$T/d.out"
 		oracle_fields "$f" > "$T/o.out"
@@ -1289,7 +1309,7 @@ if [ "$ncert" -ge 100 ]; then
 	# otherwise pass this group while failing nothing.
 	eagree=0; edecline=0; ewrong=0; efirst=''
 	for f in "$T"/corpus/*.der; do
-		"$D" cert "$f" > "$T/d.all" 2>/dev/null || continue
+		"$D" cert "$f" > "$T/d.all" 2>>"$ERRLOG" || continue
 		answered "$T/d.all"
 		for sn in $EXTSN; do
 			o=$(oracle_ext "$f" "$sn"); st=$?
@@ -1650,7 +1670,7 @@ sweep() { # sweep NAME DIR MINREFUSE MINACCEPT [EXACTREF EXACTACC]
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
 		_cnt=$((_cnt + 1))
-		"$D" parse "$_f" >/dev/null 2>"$T/s.err"; _s=$?
+		"$D" parse "$_f" >/dev/null 2>"$T/s.err"; _s=$?; keep "$T/s.err"
 		case $_s in
 		0) _acc=$((_acc + 1)) ;;
 		1) _ref=$((_ref + 1))
@@ -1849,7 +1869,7 @@ certsweep() { # certsweep NAME DIR MINCOMPARED [EXACTCOMPARED EXACTREFUSED]
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
 		_cnt=$((_cnt + 1))
-		if ! "$D" cert "$_f" > "$T/cs.d" 2>/dev/null; then
+		if ! "$D" cert "$_f" > "$T/cs.d" 2>>"$ERRLOG"; then
 			_ref=$((_ref + 1)); continue
 		fi
 		oracle_fields "$_f" > "$T/cs.o" 2>/dev/null
@@ -1992,7 +2012,7 @@ fi
 # subcommand for has nothing to say about an input it never opened.
 cli() { # cli NAME WANT_STATUS -- ARGS...
 	_n=$1; _w=$2; shift 3
-	"$D" "$@" >/dev/null 2>"$T/c.err"; _s=$?
+	"$D" "$@" >/dev/null 2>"$T/c.err"; _s=$?; keep "$T/c.err"
 	if [ "$_s" -ne "$_w" ]; then
 		bad "$_n" "want exit $_w, got $_s" "$(cat "$T/c.err")"; return
 	fi
@@ -2181,7 +2201,169 @@ guard 'certsweep fails when the nine lines differ' \
 	with_stub "$T/g-zero" certsweep 'probe' "$T/g-cert" 0
 
 # ===========================================================================
-# 12. what this file itself ran
+# 12. every refusal derx can print, against the ones this run provoked
+# ===========================================================================
+# derx refuses in exactly one way: die(), with a format string at the call
+# site. This reads all of those format strings out of derx.c, turns each into
+# a pattern, and matches them against every refusal the run above printed.
+# What falls out is the set of error paths that compile, are reachable from
+# main, and were never executed by any input in the suite.
+#
+# The unreached ones are written down below, line by line, rather than
+# compared against a count. A ratio cannot tell a new error path that nothing
+# tests from one of the paths already measured as unreachable, so a count
+# would quietly absorb the next one.
+#
+# The refusals come from the helpers above, which append each stderr they
+# already capture, and from t/fuzz.py, which makes most of the invocations in
+# a run: without the fuzzer's share this would be measuring the hand-built
+# fixtures alone.
+[ -f "$T/fuzz.err" ] && cat "$T/fuzz.err" >> "$ERRLOG"
+
+# The format of every die() call, in source order, with the two-line
+# concatenations joined. Read out of derx.c rather than copied here for the
+# same reason the OID table is: a copy is a second list to keep in step, and
+# the whole point is to notice an error path nobody wrote a test for.
+awk 'BEGIN { RS = "\0" }
+{
+	s = $0
+	while ((k = index(s, "die(")) > 0) {
+		s = substr(s, k + 4)
+		f = ""
+		while (1) {
+			sub(/^[ \t\n]+/, "", s)
+			if (substr(s, 1, 1) != "\"") break
+			t = substr(s, 2)
+			lit = ""
+			while (1) {
+				c = substr(t, 1, 1)
+				if (c == "\\") { lit = lit substr(t, 1, 2)
+					t = substr(t, 3); continue }
+				if (c == "\"") { t = substr(t, 2); break }
+				lit = lit c
+				t = substr(t, 2)
+			}
+			f = f lit
+			s = t
+		}
+		if (f != "") print f
+	}
+}' "$ROOT/derx.c" > "$T/cov.formats"
+
+awk -v fmtf="$T/cov.formats" '
+# A format becomes an anchored pattern: the metacharacters are escaped and
+# every conversion specifier becomes a wildcard.
+function tore(s,   r) {
+	r = s
+	gsub(/[\\.[\]()*+?^$|{}]/, "\\\\&", r)
+	gsub(/%[#0-9.+ -]*(hh|h|ll|l|z|j|t|L)?[diouxXeEfgGaAcsp]/, ".*", r)
+	return "^" r "$"
+}
+# How much of a format is literal text, so that the more specific of two
+# matching formats is the one credited. Two call sites print "%u unused bits,
+# at most 7 are possible", one of them with the component name substituted
+# and one with "signatureValue" written in, and a signatureValue refusal
+# matches both patterns while only one call site can have produced it.
+function literal(s,   r) {
+	r = s
+	gsub(/%[#0-9.+ -]*(hh|h|ll|l|z|j|t|L)?[diouxXeEfgGaAcsp]/, "", r)
+	return length(r)
+}
+FILENAME == fmtf {
+	if (!($0 in idx)) { nf++; fmt[nf] = $0; idx[$0] = nf
+			    re[nf] = tore($0); lit[nf] = literal($0) }
+	next
+}
+/^derx: / {
+	body = substr($0, 7)
+	best = -1; n = 0
+	for (i = 1; i <= nf; i++)
+		if (body ~ re[i]) {
+			if (lit[i] > best) { best = lit[i]; n = 1; w = i }
+			else if (lit[i] == best) n++
+		}
+	lines++
+	if (best < 0) { unmatched++; if (uex == "") uex = $0 }
+	else if (n > 1) { ambig++; if (aex == "") aex = $0 }
+	else hit[w]++
+}
+END {
+	for (i = 1; i <= nf; i++) {
+		if (hit[i] > 0) reached++
+		else print "unreached " fmt[i]
+	}
+	print "total " nf
+	print "reached " reached + 0
+	print "lines " lines + 0
+	print "unmatched " unmatched + 0
+	print "ambiguous " ambig + 0
+	print "example-unmatched " uex
+	print "example-ambiguous " aex
+}' "$T/cov.formats" "$ERRLOG" > "$T/cov.out"
+
+sed -n 's/^unreached //p' "$T/cov.out" > "$T/cov.got"
+covtot=$(sed -n 's/^total //p' "$T/cov.out")
+covreach=$(sed -n 's/^reached //p' "$T/cov.out")
+covlines=$(sed -n 's/^lines //p' "$T/cov.out")
+covunm=$(sed -n 's/^unmatched //p' "$T/cov.out")
+covamb=$(sed -n 's/^ambiguous //p' "$T/cov.out")
+
+# The refusals this run provoked and the refusals derx can print are two lists
+# read from different places, and a line matching nothing would mean the
+# extraction above had stopped seeing part of derx.c. A line matching two
+# formats would mean the reached set is bigger than the paths actually run,
+# which is the direction that turns this check into decoration.
+if [ "$covlines" -lt 100 ]; then
+	bad 'the refusal log holds what the run printed' \
+	    "$covlines refusals logged, floor 100" \
+	    'the helpers stopped appending, so every path reads as unreached'
+elif [ "$covunm" -ne 0 ]; then
+	bad 'every logged refusal is one derx.c can print' \
+	    "$covunm of $covlines logged lines match no die() format" \
+	    "$(sed -n 's/^example-unmatched //p' "$T/cov.out")"
+elif [ "$covamb" -ne 0 ]; then
+	bad 'every logged refusal names one die() call' \
+	    "$covamb of $covlines logged lines match two formats equally well" \
+	    "$(sed -n 's/^example-ambiguous //p' "$T/cov.out")"
+else
+	ok "refusals: $covlines logged, each matching exactly one of $covtot formats"
+fi
+
+# The unreached set, written down. Each line is a format string in derx.c that
+# no input in this suite reaches. Removing an entry means the path now has a
+# test; adding one means a new refusal arrived with nothing aimed at it.
+cat > "$T/cov.want" <<'UNREACHED'
+out of memory
+read error on %s
+truncated at %zu: no identifier octet
+OID longer than %d characters
+first OID arc wider than 64 bits
+OID arc wider than %d decimal digits
+INTEGER too large for a count at %zu
+UniversalString length is not a multiple of 4
+UniversalString code point U+%lX is not a character
+UTF8String: truncated character
+UTF8String: byte %02X is not a continuation
+UTF8String: U+%lX is not a character
+%s: timestamp is not a date at %zu
+%s: BOOLEAN %02X, DER allows only 00 or FF
+keyUsage BIT STRING has no unused-bits octet
+keyUsage declares %u unused bits
+policyConstraints: expected [1] primitive at %zu
+empty input: no certificate
+subjectPublicKey: empty BIT STRING
+write error
+UNREACHED
+if cmp -s "$T/cov.want" "$T/cov.got"; then
+	ok "refusals: $covreach of $covtot reached, the rest the written-down set"
+else
+	bad 'the unreached refusals are the ones written down' \
+	    "$covreach of $covtot reached" \
+	    "$(diff "$T/cov.want" "$T/cov.got")"
+fi
+
+# ===========================================================================
+# 13. what this file itself ran
 # ===========================================================================
 # A block of assertions that stops running leaves nothing behind but a
 # smaller number. Breaking the sed that reads the OID table out of derx.c on
@@ -2201,9 +2383,9 @@ guard 'certsweep fails when the nine lines differ' \
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 379 ]; then
+if [ "$_ran" -ne 381 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 379" \
+	    "$_ran assertions above this line, expected 381" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

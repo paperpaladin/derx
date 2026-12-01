@@ -700,6 +700,21 @@ pass did not reach.
       so is the point: a negative result measured is worth more than a sweep
       nobody sized.
 
+- [x] Every refusal derx can print, compared against the ones the suite
+      provokes.
+      The 67 distinct `die()` format strings are read out of `derx.c`, turned
+      into patterns and matched against every refusal a run prints, the
+      fuzzer's included: 2,941 lines, 47 of the 67 formats reached. The
+      twenty that nothing reaches are written down in `t/run.sh` and in the
+      README, so the next error path with no test fails the suite rather than
+      moving a ratio. Watched red both ways: a planted `die()` nothing can
+      reach is named in the diff, and breaking the extraction turns all 2,941
+      lines into refusals derx cannot print.
+      why: copied from `sqlr`, where the same check came out at 28 of 68 and
+      produced almost every commit of that session. derx has the larger
+      refusal vocabulary of the two and an exhaustive corruption sweep that
+      nobody had asked which error paths it reaches.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

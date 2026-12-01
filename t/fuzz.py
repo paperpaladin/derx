@@ -220,10 +220,17 @@ FAILING = ("mismatch", "crash", "nodiag", "laxity")
 
 
 class Runner:
+    # DERX_ERRLOG, when set, is a file every refusal derx prints here is
+    # appended to. t/run.sh reads it back and compares those lines against
+    # derx.c's own die() strings: this fuzzer makes most of the invocations in
+    # the run, so without it the coverage check would be measuring the
+    # hand-built fixtures alone.
     def __init__(self, derx, workdir):
         self.derx = derx
         self.path = os.path.join(workdir, "mutant.der")
         self.calls = 0
+        path = os.environ.get("DERX_ERRLOG")
+        self.errlog = open(path, "ab") if path else None
 
     def classify(self, data):
         """Returns (category, detail). The category names are the counters."""
@@ -235,6 +242,8 @@ class Runner:
         o = subprocess.run(["openssl", "asn1parse", "-i", "-in", self.path,
                             "-inform", "DER"],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if self.errlog is not None and d.returncode == 1 and d.stderr:
+            self.errlog.write(d.stderr)
         if d.returncode > 1:
             return "crash", "derx exited %d" % d.returncode
         if d.returncode == 1 and not d.stderr.startswith(b"derx: "):
