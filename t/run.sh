@@ -256,6 +256,33 @@ der "$T/x.der" 06 0a 2a 90 80 80 80 80 80 80 80 00
 # uses a BIGNUM here, and this arc is 2^71.
 der "$T/x.der" 06 0c 2a 82 80 80 80 80 80 80 80 80 80 00
                                      agree 'OID arc wider than 64 bits' "$T/x.der"
+# The three OID bounds, each of which the coverage check found had no input
+# aimed at it. All three are openssl reaching for a BIGNUM where derx has a
+# uint64, a 128-digit decimal array and a 512-byte text buffer, so all three
+# are places derx is narrower and `stricter` asserts openssl printing the
+# value beside derx refusing it.
+#
+# The first arc goes through a uint64 because unpacking 40*X+Y needs
+# arithmetic: ten septets of ones is 70 bits and the accumulator refuses
+# before it shifts. openssl prints 2.1180591620717411303343.
+der "$T/x.der" 06 0a ff ff ff ff ff ff ff ff ff 7f
+stricter 'first OID arc wider than 64 bits' "$T/x.der"
+# A later arc is decimal long multiplication into 128 digits. 61 septets of
+# ones is 427 bits, which is 129 digits, and openssl prints all of them.
+arcff=''
+i=0
+while [ "$i" -lt 60 ]; do arcff="$arcff ff"; i=$((i + 1)); done
+# shellcheck disable=SC2086
+der "$T/x.der" 06 3e 2a $arcff 7f
+stricter 'OID arc wider than 128 decimal digits' "$T/x.der"
+# And the whole dotted text. 200 arcs of 127 is 803 characters, where derx
+# stops at 512.
+arcs=''
+i=0
+while [ "$i" -lt 200 ]; do arcs="$arcs 7f"; i=$((i + 1)); done
+# shellcheck disable=SC2086
+der "$T/x.der" 06 81 c9 2a $arcs
+stricter 'OID dotted text longer than 512 characters' "$T/x.der"
 
 # ===========================================================================
 # 3b. every row of the OID name table
@@ -2387,9 +2414,6 @@ fi
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
 truncated at %zu: no identifier octet
-OID longer than %d characters
-first OID arc wider than 64 bits
-OID arc wider than %d decimal digits
 INTEGER too large for a count at %zu
 %s: timestamp is not a date at %zu
 %s: BOOLEAN %02X, DER allows only 00 or FF
@@ -2428,9 +2452,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 389 ]; then
+if [ "$_ran" -ne 392 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 389" \
+	    "$_ran assertions above this line, expected 392" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
