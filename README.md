@@ -242,12 +242,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2962 logged, each matching exactly one of 67 formats
-ok    refusals: 57 of 67 reached, the rest the written-down set
+ok    refusals: 2957 logged, each matching exactly one of 67 formats
+ok    refusals: 61 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-394 passed, 0 failed, 0 skipped
+398 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -566,7 +566,7 @@ with, and it says so.
 
 ### What derx refuses that openssl accepts
 
-Forty-two cases in `derx parse` and eight more in `derx cert`. DER is a
+Forty-two cases in `derx parse` and eleven more in `derx cert`. DER is a
 subset of BER and openssl reads BER, so each of these is a second encoding of
 a value that DER already has one encoding for. Each one is asserted in the
 suite *including openssl's exit 0*, so the divergence is measured, not
@@ -594,6 +594,9 @@ row each in the table below:
 | high tag number form used for a tag below 31 | read | refused |
 | SEQUENCE or BIT STRING as an attribute value | dumped as hex | refused |
 | `critical FALSE` encoded explicitly | read as not critical | refused |
+| a critical flag of `01` | read as critical | refused |
+| a version INTEGER of six bytes | read | refused |
+| a `notBefore` in month 13 | read | refused |
 | a modulus with two leading zero bytes | padding ignored | refused |
 | a NULL after the certificate | first object taken | refused |
 | an RSAPublicKey with no publicExponent | `Unable to load Public Key`, no key size | refused |
@@ -614,21 +617,17 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-57 of the 67 are reached by the 2,962 refusals a run provokes. The other
-ten are written down in `t/run.sh` entry by entry rather than left as a
+61 of the 67 are reached by the 2,957 refusals a run provokes. The other
+six are written down in `t/run.sh` entry by entry rather than left as a
 ratio, so a new refusal with no test fails the suite instead of moving a
 percentage:
 
 ```
 out of memory
 truncated at %zu: no identifier octet
-INTEGER too large for a count at %zu
-%s: timestamp is not a date at %zu
-%s: BOOLEAN %02X, DER allows only 00 or FF
 keyUsage BIT STRING has no unused-bits octet
 keyUsage declares %u unused bits
 policyConstraints: expected [1] primitive at %zu
-empty input: no certificate
 subjectPublicKey: empty BIT STRING
 ```
 
@@ -657,7 +656,14 @@ Three more were the OID bounds, and they came out as divergences rather than
 shared refusals: openssl reaches for a BIGNUM where derx has a uint64 for the
 first arc, 128 decimal digits for the rest and a 512-byte text buffer, so it
 prints a value in all three cases that derx will not print at all. They are
-in the table above now. The check is copied from `sqlr`, where the same measurement
+in the table above now.
+
+Four were certificate fields: a version INTEGER of six bytes, which is wider
+than the count `int_value()` returns; an extension critical flag of `01`,
+where the explicit `FALSE` beside it was the only BOOLEAN value anything had
+tested; a `notBefore` in month 13, where the digits and the trailing `Z` were
+checked and the date never was; and an empty file through `derx cert`, which
+has its own refusal that `derx parse` of the same file does not use. The check is copied from `sqlr`, where the same measurement
 came out at 28 of 68.
 
 The matching credits the most specific format when two could have produced a

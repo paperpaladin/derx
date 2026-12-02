@@ -1251,6 +1251,44 @@ certreject 'cert: two INTEGERs in the version field, refused by both' \
 	"$T/h-vertwo.der"
 HC_VERFIELD='a0 03 02 01 02'
 HC_EXTS=''
+# Four more refusals the coverage check named, three of them through knobs
+# this template already had.
+#
+# A version INTEGER of six bytes. int_value() takes five, because the value
+# it returns is an unsigned long and a count that wide is not a count, and
+# nothing had ever handed it one.
+HC_EXTS='30 0b 06 03 55 1d 0f 04 04 03 02 01 86'
+HC_VERFIELD='a0 08 02 06 00 ff ff ff ff ff'
+handcert "$T/h-verbig.der" 13 01 78
+certstricter 'cert: a version INTEGER too wide for a count' "$T/h-verbig.der"
+HC_VERFIELD='a0 03 02 01 02'
+# An extension critical flag of 01. DER has FF for true, and the explicit
+# FALSE beside this one was the only BOOLEAN value anything tested:
+# bool_true_or_die refuses three different ways and two of the three had a
+# file aimed at them.
+# HC_CHECK off: 01 is not a DER BOOLEAN anywhere, so `derx parse` refuses the
+# whole file and the template self-check would report the intended defect.
+HC_EXTS='30 0e 06 03 55 1d 0f 01 01 01 04 04 03 02 01 86'
+HC_CHECK=0
+handcert "$T/h-crit01.der" 13 01 78
+HC_CHECK=1
+certstricter 'cert: a critical flag of 01, where DER has FF' "$T/h-crit01.der"
+HC_EXTS=''
+# A notBefore of month 13. The digits and the trailing Z were checked and the
+# date itself was not, so every assertion passed over a timestamp derx would
+# have printed as month 13 of 2026.
+HC_TIME='17 0d 32 36 31 33 30 31 30 30 30 30 30 30 5a
+         17 0d 32 37 30 31 30 31 30 30 30 30 30 30 5a'
+handcert "$T/h-mon13.der" 13 01 78
+certstricter 'cert: a notBefore in month 13' "$T/h-mon13.der"
+HC_TIME='17 0d 32 36 30 31 30 31 30 30 30 30 30 30 5a
+         17 0d 32 37 30 31 30 31 30 30 30 30 30 30 5a'
+# And an empty file through `derx cert`, which has its own refusal: `derx
+# parse` of the same file says "no DER element" and was the only one of the
+# two anything ran.
+: > "$T/h-empty.der"
+certreject 'cert: an empty file, refused by both' "$T/h-empty.der"
+
 # A third Time in the validity SEQUENCE.
 HC_TIME='17 0d 32 36 30 31 30 31 30 30 30 30 30 30 5a
          17 0d 32 37 30 31 30 31 30 30 30 30 30 30 5a
@@ -2414,13 +2452,9 @@ fi
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
 truncated at %zu: no identifier octet
-INTEGER too large for a count at %zu
-%s: timestamp is not a date at %zu
-%s: BOOLEAN %02X, DER allows only 00 or FF
 keyUsage BIT STRING has no unused-bits octet
 keyUsage declares %u unused bits
 policyConstraints: expected [1] primitive at %zu
-empty input: no certificate
 subjectPublicKey: empty BIT STRING
 UNREACHED
 if cmp -s "$T/cov.want" "$T/cov.got"; then
@@ -2452,9 +2486,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 392 ]; then
+if [ "$_ran" -ne 396 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 392" \
+	    "$_ran assertions above this line, expected 396" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
