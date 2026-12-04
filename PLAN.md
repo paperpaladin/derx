@@ -715,6 +715,20 @@ pass did not reach.
       refusal vocabulary of the two and an exhaustive corruption sweep that
       nobody had asked which error paths it reaches.
 
+- [x] Pin MAXATV from below, because a threshold with slack is a threshold
+      nothing measured.
+      Every value from 25 to 256 left all 402 checks green, measured at 25,
+      26 and 255. 25 is the largest name any other input holds and the only
+      input above the bound has 257, so 232 values had one behaviour and a
+      cap of 32 would have passed the suite while refusing names openssl
+      reads. A generated certificate with exactly 256 attributes closes it:
+      under 256 that one is refused, over 256 the 257 one is printed. Watched
+      red at 255.
+      why: the shape came from tarx, where a 1 MiB cap stood where GNU tar
+      accepts 256 MiB and every value from 768 to 1,048,576 passed 269
+      checks. The question to ask of any constant is not whether it is right
+      but how many other values the suite would accept.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

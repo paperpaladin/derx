@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **13,177 DER elements** compare identically, of which 9,484 come
+Currently **15,259 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -226,6 +226,8 @@ ok    differential fuzzer, 600 mutants
 ok    fuzzer: mutant i is a pure function of (seed, i)
 ok    the oracle read the stdin fixture (36 elements, 9 fields)
 ok    stdin arriving one byte at a time reads the same
+ok    a name with 256 attributes parses
+ok    cert fields: a name with exactly as many attributes as derx holds
 ok    a directory is an I/O error, not an empty file
 ok    a write that cannot be written is a refusal (openssl exits 0)
 ok    harness: agree fails on a differing OBJECT value
@@ -245,10 +247,10 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2958 logged, each matching exactly one of 67 formats
 ok    refusals: 65 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
-ok    elements: 3693 from the fixtures, 9484 from the trust store
+ok    elements: 5775 from the fixtures, 9484 from the trust store
 
-402 passed, 0 failed, 0 skipped
-13177 DER elements compared against openssl asn1parse
+404 passed, 0 failed, 0 skipped
+15259 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -699,6 +701,18 @@ extraction has stopped seeing part of `derx.c`.
 
 ## Where the tests are still weak
 
+- One threshold was slack by 232 values and is not any more. `MAXATV` is 256,
+  the number of attributes in a distinguished name `derx` will hold, and the
+  only input that reached it had 257 and had to be refused. Every value from
+  25 to 256 left the whole suite green, measured at 25, 26 and 255: 25 is the
+  largest name any other input has (`dn-all-types`, one attribute of each
+  type openssl names), and nothing sat between 26 and 256. So a cap of 32
+  would have passed every check while refusing names openssl reads. A
+  generated certificate with exactly 256 attributes closes it from below,
+  since anything under 256 refuses that one and anything over prints the 257
+  one: 256 is now the only value that passes both. Measured at 255: `cert
+  fields: a name with exactly as many attributes as derx holds` is the one
+  failure.
 - The fuzzer is not coverage-guided. `t/fuzz.py` mutates and compares, and
   it has no idea which branches of `derx.c` it reached. Five of its eight
   mutators are blind byte edits whose results are mostly refused by both

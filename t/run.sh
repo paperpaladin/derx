@@ -1357,6 +1357,33 @@ certstricter 'cert: a NULL after the certificate' "$T/h-after.der"
 # certificate decides how much stack derx asks for. 257 attributes is one
 # past it; the structural reader has no opinion about how many there are, so
 # the same file is an agreement for `derx parse`.
+#
+# 257 alone left the bound slack in the other direction. Every value of
+# MAXATV from 25 to 256 leaves the whole suite green: 25 is the largest name
+# any other input has, dn-all-types with one attribute of each type openssl
+# names, and the next input up is this one at 257. Measured at 25, 26 and
+# 255, all green, against 6 which fails the three dn-all-types assertions.
+# That is 232 values and one behaviour, so a cap of 32 would have passed
+# everything while refusing names openssl reads.
+#
+# A name of exactly 256 closes it from below: with the cap anywhere under
+# 256 this certificate is refused instead of printed, and with it anywhere
+# above, the 257 case below is printed instead of refused. 256 is the only
+# value that passes both.
+subj256=''
+i=0
+while [ "$i" -lt 256 ]; do subj256="$subj256/CN=a"; i=$((i + 1)); done
+if openssl req -x509 -nodes -newkey rsa:2048 -keyout "$T/at256.key" \
+     -subj "$subj256" -outform DER -out "$T/at256.der" >/dev/null 2>&1; then
+	agree      'a name with 256 attributes parses' "$T/at256.der"
+	certfields 'cert fields: a name with exactly as many attributes as derx holds' \
+		"$T/at256.der"
+else
+	skipt 'a name with 256 attributes parses' 'openssl req refused the subject'
+	skipt 'cert fields: a name with exactly as many attributes as derx holds' \
+	      'openssl req refused the subject'
+fi
+
 manysubj=''
 i=0
 while [ "$i" -lt 257 ]; do manysubj="$manysubj/CN=a"; i=$((i + 1)); done
@@ -2540,9 +2567,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 400 ]; then
+if [ "$_ran" -ne 402 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 400" \
+	    "$_ran assertions above this line, expected 402" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
