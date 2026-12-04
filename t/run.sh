@@ -771,6 +771,11 @@ HC_EXP='02 03 01 00 01'
 # count of unused bits in it had no check: a certificate holds five BIT STRINGs
 # and the rule that the count cannot exceed 7 was on one of them.
 HC_SIG='03 05 00 de ad be ef'
+# HC_KEY replaces the whole subjectPublicKey BIT STRING, modulus and exponent
+# included. Empty means the RSAPublicKey built out of HC_MOD and HC_EXP above.
+# A knob because that BIT STRING is the fourth of the certificate's five, and
+# the one rule derx has about it had no input.
+HC_KEY=''
 # The two AlgorithmIdentifiers, the one inside the TBSCertificate and the one
 # beside the signature. Knobs because derx reads the algorithm OID out of each
 # and had nothing at all to say about the rest of the SEQUENCE.
@@ -827,7 +832,14 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	# SubjectPublicKeyInfo: SEQUENCE { AlgorithmIdentifier,
 	# BIT STRING { SEQUENCE { modulus, exponent } } }
 	_keyc=$((_mn + _xn))
-	_spki=$((2 + _kn + 2 + 1 + 2 + _keyc))
+	_key="03 $(printf '%02x' $((_keyc + 3))) 00 30 $(printf '%02x' $_keyc) $HC_MOD $HC_EXP"
+	_keyn=$((_keyc + 5))
+	if [ -n "$HC_KEY" ]; then
+		_key=$HC_KEY
+		# shellcheck disable=SC2086
+		_keyn=$(set -- $HC_KEY; echo $#)
+	fi
+	_spki=$((2 + _kn + _keyn))
 	# TBS = version serial(3) sigalg issuer validity subject spki exts
 	_tbs=$((_vern + 3 + _an + (_namec + 2) + (_tn + 2) + (_namec + 2) \
 	        + _spki + _un + _extn))
@@ -856,8 +868,7 @@ handcert() { # handcert FILE VALUEHEX...  -- rebuild with this commonName value
 	        30 "$(printf '%02x' $((_vn + 5)))" 06 03 55 04 03 "$@" \
 	    30 "$(printf '%02x' $((_spki - 2)))" \
 	      $HC_KEYALG \
-	      03 "$(printf '%02x' $((_keyc + 3)))" 00 \
-	        30 "$(printf '%02x' $_keyc)" $HC_MOD $HC_EXP \
+	      $_key \
 	    $HC_UID \
 	    $_ext \
 	    $HC_OUTALG \
@@ -1057,6 +1068,16 @@ HC_EXP='02 03 01 00 01 05 00'
 handcert "$T/h-exptrail.der" 13 01 78
 certstricter 'cert: a NULL after the publicExponent' "$T/h-exptrail.der"
 HC_EXP='02 03 01 00 01'
+
+# An empty subjectPublicKey BIT STRING, the fourth of the certificate's five.
+# derx has one rule about this one and nothing had handed it a key with no
+# unused-bits octet, which is also a key with no key in it.
+HC_KEY='03 00'
+HC_CHECK=0
+handcert "$T/h-keyempty.der" 13 01 78
+HC_CHECK=1
+HC_KEY=''
+certreject 'cert: an empty subjectPublicKey BIT STRING' "$T/h-keyempty.der"
 
 # ---------------------------------------------------------------------------
 # The signature's unused-bit count, which nothing checked. A certificate holds
@@ -2471,7 +2492,6 @@ fi
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
 truncated at %zu: no identifier octet
-subjectPublicKey: empty BIT STRING
 UNREACHED
 if cmp -s "$T/cov.want" "$T/cov.got"; then
 	ok "refusals: $covreach of $covtot reached, the rest the written-down set"
@@ -2502,9 +2522,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 399 ]; then
+if [ "$_ran" -ne 400 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 399" \
+	    "$_ran assertions above this line, expected 400" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

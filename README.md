@@ -242,12 +242,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2975 logged, each matching exactly one of 67 formats
-ok    refusals: 64 of 67 reached, the rest the written-down set
+ok    refusals: 2958 logged, each matching exactly one of 67 formats
+ok    refusals: 65 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-401 passed, 0 failed, 0 skipped
+402 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -620,15 +620,14 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-64 of the 67 are reached by the 2,975 refusals a run provokes. The other
-three are written down in `t/run.sh` entry by entry rather than left as a
+65 of the 67 are reached by the 2,958 refusals a run provokes. The other
+two are written down in `t/run.sh` entry by entry rather than left as a
 ratio, so a new refusal with no test fails the suite instead of moving a
 percentage:
 
 ```
 out of memory
 truncated at %zu: no identifier octet
-subjectPublicKey: empty BIT STRING
 ```
 
 `out of memory` is the only one of those that no input can cause from here;
@@ -668,7 +667,12 @@ has its own refusal that `derx parse` of the same file does not use.
 Three were extension values: both `keyUsage` BIT STRING rules and the
 `policyConstraints` tag check. The `keyUsage` pair is the same shape as the
 signature and uniqueID unused-bit counts that were found unreached earlier.
-openssl reads all three certificates, so they are stricter rows as well. The check is copied from `sqlr`, where the same measurement
+openssl reads all three certificates, so they are stricter rows as well.
+
+The last fixture is an empty `subjectPublicKey` BIT STRING, which is the
+fourth of the certificate's five and the only one of the five whose rule had
+no input. The hand-built template grew an `HC_KEY` knob for it, the way it
+already had one for the signature. openssl refuses that certificate too. The check is copied from `sqlr`, where the same measurement
 came out at 28 of 68.
 
 The matching credits the most specific format when two could have produced a
