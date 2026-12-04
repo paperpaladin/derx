@@ -2489,6 +2489,24 @@ fi
 # The unreached set, written down. Each line is a format string in derx.c that
 # no input in this suite reaches. Removing an entry means the path now has a
 # test; adding one means a new refusal arrived with nothing aimed at it.
+#
+# Both of the two left are unreachable by construction rather than untested,
+# and the argument for each is the reason this is a list and not a number.
+#
+# "out of memory" is malloc and realloc failing in slurp(), which no input
+# can cause. A ulimit could, and is not used here: the same file runs against
+# the ASan build, which reserves its shadow mapping up front, so a virtual
+# memory limit small enough to fail a 64 KiB malloc stops that build from
+# starting at all.
+#
+# "truncated at %zu: no identifier octet" is the first line of hdr(), and
+# hdr() has two callers. walk() calls it inside `while (i < end)` and
+# rd_peek() refuses on `!rd_more(r)` before calling it, so neither can pass
+# an offset at or past the end. Measured by deleting the line: 401 passed, 1
+# failed, and the one failure is this check noticing the format had gone. It
+# is kept because hdr() is where every bound in the program is enforced, and
+# an invariant held by its callers is one a third caller would have to know
+# about; the comparison it costs is one per element.
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
 truncated at %zu: no identifier octet

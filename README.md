@@ -620,19 +620,33 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-65 of the 67 are reached by the 2,958 refusals a run provokes. The other
-two are written down in `t/run.sh` entry by entry rather than left as a
-ratio, so a new refusal with no test fails the suite instead of moving a
-percentage:
+65 of the 67 are reached by the 2,958 refusals a run provokes. The other two
+are written down in `t/run.sh` entry by entry rather than left as a ratio, so
+a new refusal with no test fails the suite instead of moving a percentage:
 
 ```
 out of memory
 truncated at %zu: no identifier octet
 ```
 
-`out of memory` is the only one of those that no input can cause from here;
-the rest are bounds and syntax checks that nothing in the suite has ever
-aimed a file at.
+Neither is untested; both are unreachable by construction, and the argument
+is what makes the list worth more than the ratio. `out of memory` is `malloc`
+and `realloc` failing in `slurp()`. A `ulimit -v` would reach it and is not
+used, because the same file runs against the ASan build, which reserves its
+shadow mapping up front and will not start under a limit small enough to fail
+a 64 KiB allocation.
+
+`truncated at %zu: no identifier octet` is the first line of `hdr()`, and
+`hdr()` has two callers: `walk()` calls it inside `while (i < end)` and
+`rd_peek()` refuses on `!rd_more(r)` before calling it, so neither can hand
+it an offset at or past the end of the enclosing element. Deleting the line
+gives 401 passed, 1 failed, and the one failure is this check noticing that
+the format string had gone, which is also what makes the written-down list a
+constraint on `derx.c` and not only on the suite. It stays, because `hdr()`
+is where every bound in the program is enforced and an invariant held by its
+callers is one a third caller would have to know about.
+
+The thirteen that came off that list are below.
 
 Two came off that list immediately. `fread` on a directory fails rather than
 returning zero bytes, so `derx parse DIR` is `read error on DIR` and openssl
