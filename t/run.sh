@@ -1159,6 +1159,25 @@ HC_EXTS='30 0e 06 03 55 1d 0f 01 01 00 04 04 03 02 01 86'
 handcert "$T/h-kucritfalse.der" 13 01 78
 certstricter 'cert: critical FALSE encoded explicitly, which DER forbids' \
 	"$T/h-kucritfalse.der"
+# The two keyUsage BIT STRING rules, which the coverage check found had no
+# input: the nine-bit fixture above is the only keyUsage anything built with
+# an unusual shape, and it is a valid one. A certificate holds five BIT
+# STRINGs and this is the third place where the unused-bits count is read, so
+# the two rules here are the same shape as the signature and uniqueID ones
+# that were found unreached before.
+HC_EXTS='30 09 06 03 55 1d 0f 04 02 03 00'
+handcert "$T/h-kuempty.der" 13 01 78
+certstricter 'cert: a keyUsage BIT STRING with no unused-bits octet' \
+	"$T/h-kuempty.der"
+HC_EXTS='30 0b 06 03 55 1d 0f 04 04 03 02 09 80'
+handcert "$T/h-ku9unused.der" 13 01 78
+certstricter 'cert: a keyUsage declaring 9 unused bits' "$T/h-ku9unused.der"
+# policyConstraints with [1] constructed where the second SkipCerts belongs.
+# The decoder landed two commits ago with the shapes openssl can generate,
+# which are the ones where both fields are primitive.
+HC_EXTS='30 11 06 03 55 1d 24 04 0a 30 08 80 01 01 a1 03 02 01 01'
+handcert "$T/h-pc-cons.der" 13 01 78
+certstricter 'cert: policyConstraints with [1] constructed' "$T/h-pc-cons.der"
 # An extension OID openssl has no name for: both sides print it dotted, and
 # derx marks the value as one it does not decode.
 HC_EXTS='30 0d 06 04 2a 03 04 05 04 05 30 03 01 01 ff'
@@ -2452,9 +2471,6 @@ fi
 cat > "$T/cov.want" <<'UNREACHED'
 out of memory
 truncated at %zu: no identifier octet
-keyUsage BIT STRING has no unused-bits octet
-keyUsage declares %u unused bits
-policyConstraints: expected [1] primitive at %zu
 subjectPublicKey: empty BIT STRING
 UNREACHED
 if cmp -s "$T/cov.want" "$T/cov.got"; then
@@ -2486,9 +2502,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 396 ]; then
+if [ "$_ran" -ne 399 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 396" \
+	    "$_ran assertions above this line, expected 399" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

@@ -242,12 +242,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2957 logged, each matching exactly one of 67 formats
-ok    refusals: 61 of 67 reached, the rest the written-down set
+ok    refusals: 2975 logged, each matching exactly one of 67 formats
+ok    refusals: 64 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 3693 from the fixtures, 9484 from the trust store
 
-398 passed, 0 failed, 0 skipped
+401 passed, 0 failed, 0 skipped
 13177 DER elements compared against openssl asn1parse
 ```
 
@@ -566,7 +566,7 @@ with, and it says so.
 
 ### What derx refuses that openssl accepts
 
-Forty-two cases in `derx parse` and eleven more in `derx cert`. DER is a
+Forty-two cases in `derx parse` and fourteen more in `derx cert`. DER is a
 subset of BER and openssl reads BER, so each of these is a second encoding of
 a value that DER already has one encoding for. Each one is asserted in the
 suite *including openssl's exit 0*, so the divergence is measured, not
@@ -595,6 +595,9 @@ row each in the table below:
 | SEQUENCE or BIT STRING as an attribute value | dumped as hex | refused |
 | `critical FALSE` encoded explicitly | read as not critical | refused |
 | a critical flag of `01` | read as critical | refused |
+| a `keyUsage` BIT STRING with no unused-bits octet | read, no usage printed | refused |
+| a `keyUsage` declaring 9 unused bits | read, no usage printed | refused |
+| `policyConstraints` with `[1]` constructed | read, extension not decoded | refused |
 | a version INTEGER of six bytes | read | refused |
 | a `notBefore` in month 13 | read | refused |
 | a modulus with two leading zero bytes | padding ignored | refused |
@@ -617,17 +620,14 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-61 of the 67 are reached by the 2,957 refusals a run provokes. The other
-six are written down in `t/run.sh` entry by entry rather than left as a
+64 of the 67 are reached by the 2,975 refusals a run provokes. The other
+three are written down in `t/run.sh` entry by entry rather than left as a
 ratio, so a new refusal with no test fails the suite instead of moving a
 percentage:
 
 ```
 out of memory
 truncated at %zu: no identifier octet
-keyUsage BIT STRING has no unused-bits octet
-keyUsage declares %u unused bits
-policyConstraints: expected [1] primitive at %zu
 subjectPublicKey: empty BIT STRING
 ```
 
@@ -663,7 +663,12 @@ than the count `int_value()` returns; an extension critical flag of `01`,
 where the explicit `FALSE` beside it was the only BOOLEAN value anything had
 tested; a `notBefore` in month 13, where the digits and the trailing `Z` were
 checked and the date never was; and an empty file through `derx cert`, which
-has its own refusal that `derx parse` of the same file does not use. The check is copied from `sqlr`, where the same measurement
+has its own refusal that `derx parse` of the same file does not use.
+
+Three were extension values: both `keyUsage` BIT STRING rules and the
+`policyConstraints` tag check. The `keyUsage` pair is the same shape as the
+signature and uniqueID unused-bit counts that were found unreached earlier.
+openssl reads all three certificates, so they are stricter rows as well. The check is copied from `sqlr`, where the same measurement
 came out at 28 of 68.
 
 The matching credits the most specific format when two could have produced a
