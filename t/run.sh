@@ -2011,9 +2011,9 @@ fi
 # function of the certificate's structure and not of its key. A floor of 500
 # against 728 lets 228 inputs move out of the comparison and report a pass,
 # and that is the one thing the run which passes it cannot see.
-certsweep() { # certsweep NAME DIR MINCOMPARED [EXACTCOMPARED EXACTREFUSED]
-	_n=$1; _dir=$2; _min=$3; _ecmp=${4:-}; _eref=${5:-}
-	_cnt=0; _cmp=0; _ref=0; _wrong=0; _alone=0; _w=''
+certsweep() { # certsweep NAME DIR MINCOMPARED MINEXTLINES [EXACTCMP EXACTREF]
+	_n=$1; _dir=$2; _min=$3; _minx=$4; _ecmp=${5:-}; _eref=${6:-}
+	_cnt=0; _cmp=0; _ref=0; _wrong=0; _alone=0; _xl=0; _w=''
 	for _f in "$_dir"/*; do
 		[ -f "$_f" ] || continue
 		_cnt=$((_cnt + 1))
@@ -2028,7 +2028,18 @@ certsweep() { # certsweep NAME DIR MINCOMPARED [EXACTCOMPARED EXACTREFUSED]
 		fi
 		_cmp=$((_cmp + 1))
 		grep -v '^ext=' "$T/cs.d" > "$T/cs.d9"
-		cmp -s "$T/cs.d9" "$T/cs.o" && continue
+		# And the extension names, which this sweep threw away: it
+		# compared the nine field lines and dropped every ext= line,
+		# over all 1,648 of its inputs, while certfields and the
+		# trust-store loop below both compare them. oracle_fields
+		# leaves the -text output in $T/txt, which is where
+		# oracle_extnames reads from.
+		sed -E -n 's/^ext=([^:]*:(critical|-)):.*/ext=\1/p' \
+		    "$T/cs.d" > "$T/cs.dx"
+		oracle_extnames "$T/txt" > "$T/cs.ox"
+		_xl=$((_xl + $(wc -l < "$T/cs.dx")))
+		cmp -s "$T/cs.d9" "$T/cs.o" && cmp -s "$T/cs.dx" "$T/cs.ox" \
+		    && continue
 		_wrong=$((_wrong + 1))
 		[ -n "$_w" ] || _w="$_f: $(diff "$T/cs.o" "$T/cs.d9" | tr '\n' ' ')"
 	done
@@ -2043,16 +2054,25 @@ certsweep() { # certsweep NAME DIR MINCOMPARED [EXACTCOMPARED EXACTREFUSED]
 		    "$_ref refused, and the split follows this certificate's structure"
 	elif [ -n "$_eref" ] && [ "$_ref" -ne "$_eref" ]; then
 		bad "$_n" "$_ref of $_cnt refused, expected exactly $_eref"
+	elif [ "$_xl" -lt "$_minx" ]; then
+		bad "$_n" "$_xl extension lines compared, floor $_minx" \
+		    'the nine fields agreeing says nothing about the extensions'
 	elif [ -n "$_ecmp" ]; then
-		ok "$_n ($_cnt inputs: exactly $_cmp compared, $_ref refused, 0 read by derx alone)"
+		ok "$_n ($_cnt inputs: exactly $_cmp compared, $_ref refused, 0 read by derx alone, $_xl ext lines)"
 	else
-		ok "$_n ($_cnt inputs: $_cmp compared, $_ref refused, 0 read by derx alone, floor only)"
+		ok "$_n ($_cnt inputs: $_cmp compared, $_ref refused, 0 read by derx alone, $_xl ext lines, floor only)"
 	fi
 }
 if [ -f "$full" ]; then
-	if [ "$size" -eq 508 ]; then ecmp=728; eref=288; else ecmp=''; eref=''; fi
+	# 2184 extension lines is three per compared certificate, openssl req
+	# having put basicConstraints, subjectKeyIdentifier and
+	# authorityKeyIdentifier in it. A floor rather than an equality,
+	# because how many extensions openssl generates is openssl's to
+	# change; the measured value is in the ok line either way.
+	if [ "$size" -eq 508 ]; then ecmp=728; eref=288; eext=2184
+	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" \
-	          500 "$ecmp" "$eref"
+	          500 "$eext" "$ecmp" "$eref"
 else
 	skipt 'cert sweep: the same corruptions through derx cert' \
 	      'no generated certificate to corrupt'
@@ -2074,9 +2094,10 @@ fi
 if [ -f "$T/ed25519.der" ]; then
 	mkcorrupt "$T/ed25519.der" "$T/mut-ed"
 	edsize=$(wc -c < "$T/ed25519.der")
-	if [ "$edsize" -eq 316 ]; then ecmp=372; eref=260; else ecmp=''; eref=''; fi
+	if [ "$edsize" -eq 316 ]; then ecmp=372; eref=260; eext=1116
+	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: an Ed25519 certificate's corruptions" "$T/mut-ed" \
-	          300 "$ecmp" "$eref"
+	          300 "$eext" "$ecmp" "$eref"
 else
 	skipt "cert sweep: an Ed25519 certificate's corruptions" \
 	      'no Ed25519 certificate to corrupt'
@@ -2379,10 +2400,10 @@ guard 'cli fails when exit 2 carries no usage line' \
 printf '#!/bin/sh\nexit 0\n' > "$T/g-zero"
 chmod +x "$T/g-zero"
 guard 'certsweep fails when derx reads what openssl will not' \
-	with_stub "$T/g-zero" certsweep 'probe' "$T/g-two" 0
+	with_stub "$T/g-zero" certsweep 'probe' "$T/g-two" 0 0
 mkdir -p "$T/g-cert"; cp "$T/h-base.der" "$T/g-cert/a"
 guard 'certsweep fails when the nine lines differ' \
-	with_stub "$T/g-zero" certsweep 'probe' "$T/g-cert" 0
+	with_stub "$T/g-zero" certsweep 'probe' "$T/g-cert" 0 0
 
 # ===========================================================================
 # 12. every refusal derx can print, against the ones this run provoked

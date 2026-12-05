@@ -729,6 +729,21 @@ pass did not reach.
       checks. The question to ask of any constant is not whether it is right
       but how many other values the suite would accept.
 
+- [x] Compare the extension lines in the corruption sweeps, which dropped
+      them.
+      certsweep compared the nine field lines and ran grep -v over every
+      ext= line, so 1,648 corrupted certificates had their extension names
+      and critical flags printed by derx and judged by nothing, while
+      certfields and the trust-store loop both compared them. Now 2,184 and
+      1,116 lines compared, 0 disagreements, each with a floor. Watched with
+      the critical flag planted as always "-": 48 assertions failed before
+      and neither sweep was one of them, both are now.
+      why: the shape is dbginfo comparing DIEs as a multiset of (tag, name),
+      where flattening the tree left the suite green. A comparison that
+      drops a class of output lines is the same defect one level down, and
+      the sweep is where it hides, because the number of inputs reads as
+      strength.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

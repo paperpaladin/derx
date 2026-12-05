@@ -204,8 +204,8 @@ ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
-ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 728 compared, 288 refused, 0 read by derx alone)
-ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 372 compared, 260 refused, 0 read by derx alone)
+ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 728 compared, 288 refused, 0 read by derx alone, 2184 ext lines)
+ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 372 compared, 260 refused, 0 read by derx alone, 1116 ext lines)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
@@ -700,6 +700,18 @@ the reached set is larger than the paths that ran and the second means the
 extraction has stopped seeing part of `derx.c`.
 
 ## Where the tests are still weak
+
+- The corruption sweeps compared nine of a certificate's lines and threw the
+  rest away. `derx cert` prints nine field lines and one `ext=` line per
+  extension; `certsweep` ran `grep -v` over the `ext=` lines and compared
+  what was left, so 1,648 corrupted certificates had their extension names
+  and critical flags read by `derx` and judged by nothing. `certfields` and
+  the trust-store loop both compare them, which is what makes this a check
+  that did not travel rather than one nobody thought of. Both sweeps compare
+  them now: 2,184 lines and 1,116 lines, 0 disagreements, with a floor on
+  each so a change that stops comparing them is visible. Measured against a
+  planted defect, the extension critical flag always printed as `-`: before,
+  48 assertions failed and neither sweep was among them; after, both are.
 
 - One threshold was slack by 232 values and is not any more. `MAXATV` is 256,
   the number of attributes in a distinguished name `derx` will hold, and the
