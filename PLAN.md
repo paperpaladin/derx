@@ -744,6 +744,21 @@ pass did not reach.
       the sweep is where it hides, because the number of inputs reads as
       strength.
 
+- [x] The dotted OID text, in a buffer 512 bytes long for seven characters.
+      The attribute array in print_name() was sized to a counting pass and
+      the OID text one function away was not, at all eight places that read
+      one. A read one past the text inside char txt[OIDTEXTMAX] produced no
+      diagnostic from ASan or UBSan and exited 0; sized to a counting pass
+      over the OID, the same read is a dynamic-stack-buffer-overflow and
+      make overread plants it as a third probe. make test and make test-asan
+      both stay at 402 passed, so the gate is the only witness.
+      remains: a grep of the whole file for the same shape, which is the
+      step that should have come before this fix rather than after it.
+      why: nine independent discoveries of this shape across the collection
+      say the correct response to the third was a mechanical search, not a
+      careful fix. Here the careful fix had already landed and the grep one
+      function away had not been run.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

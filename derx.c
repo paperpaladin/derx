@@ -388,7 +388,7 @@ static const char *oid_rdn(const char *dotted) {
 static void oid_append(char *out, size_t *len, const char *s) {
 	size_t n = strlen(s);
 	if (*len + n + 1 > OIDTEXTMAX) die("OID longer than %d characters", OIDTEXTMAX);
-	memcpy(out + *len, s, n + 1);
+	if (out != NULL) memcpy(out + *len, s, n + 1);
 	*len += n;
 }
 
@@ -402,6 +402,15 @@ static void oid_append(char *out, size_t *len, const char *s) {
  * 2.999 is a legal OID and encodes as the single arc 1079.
  *
  * Arcs are accumulated as decimal digits rather than into a uint64, because
+ * With `out` NULL nothing is written and only *outlen is computed, which is
+ * what oid_len() below uses: every caller sizes its buffer to the text it is
+ * about to hold, because a fixed 512-byte array holding the seven characters
+ * of 2.5.4.3 is the shape no sanitizer can see. Measured with a read one
+ * past the text: inside `char txt[OIDTEXTMAX]`, ASan and UBSan both reported
+ * nothing and the process exited 0. print_name() was given the same
+ * treatment for its attribute array and this, one function away, kept the
+ * defect.
+ *
  * openssl prints arbitrarily wide arcs (it reaches for a BIGNUM) and
  * 1.2.2361183241434822606848 is a legal OID that a 64-bit accumulator turns
  * into a wrong answer rather than an error. Only the first arc goes through a
@@ -412,7 +421,7 @@ static void oid_text(const uint8_t *p, size_t n, char *out, size_t *outlen) {
 	if (n == 0) die("OBJECT IDENTIFIER of zero length");
 	if (p[n - 1] & 0x80) die("OBJECT IDENTIFIER ends mid-arc");
 	*outlen = 0;
-	out[0] = '\0';
+	if (out != NULL) out[0] = '\0';
 
 	size_t i = 0;
 	int first = 1;
@@ -573,9 +582,17 @@ static void print_value(const uint8_t *b, const Hdr *h) {
 		print_int(p, n);
 		return;
 	case 6: {
-		char txt[OIDTEXTMAX];
 		size_t len;
+		oid_text(p, n, NULL, &len);
+		char txt[len + 1];
 		oid_text(p, n, txt, &len);
+#ifdef DERX_OVERREAD_OID
+		/* The witness for the third probe in `make overread`. The
+		 * dotted text used to live in a fixed 512-byte array, where
+		 * this read was inside it and neither sanitizer could see
+		 * anything: measured, exit 0 and no diagnostic. */
+		fprintf(stderr, "derx: oid probe read %02x\n", txt[len + 1]);
+#endif
 		const char *ln = oid_ln(txt);
 		printf(":%s", ln ? ln : txt);
 		return;
@@ -712,6 +729,16 @@ static unsigned long int_value(const Hdr *h, const uint8_t *b) {
 static unsigned long small_int(const Hdr *h, const uint8_t *b) {
 	expect(h, CLS_UNIV, 2, 0, "integer");
 	return int_value(h, b);
+}
+
+/* The length of that dotted form, so a caller can size its buffer to it. The
+ * counting pass decodes the same bytes twice, the way print_name() does, and
+ * dies in the same place either way. */
+static size_t oid_len(const Hdr *h, const uint8_t *b) {
+	expect(h, CLS_UNIV, 6, 0, "object identifier");
+	size_t len;
+	oid_text(content(h, b), h->len, NULL, &len);
+	return len;
 }
 
 /* The dotted form of an OBJECT, into caller-supplied storage. */
@@ -953,7 +980,7 @@ static void print_name(const Rd *outer, const Hdr *nh, const char *what) {
 #endif
 
 	for (int i = na - 1; i >= 0; i--) {
-		char txt[OIDTEXTMAX];
+		char txt[oid_len(&a[i].type, outer->b) + 1];
 		const char *dotted = oid_of(&a[i].type, outer->b, txt);
 		const char *sn = oid_rdn(dotted);
 		const Hdr *v = &a[i].val;
@@ -1142,7 +1169,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		int printed = 0;
 		while (rd_more(&i)) {
 			Hdr h = rd_next(&i, "key purpose");
-			char txt[OIDTEXTMAX];
+			char txt[oid_len(&h, b) + 1];
 			const char *d = oid_of(&h, b, txt);
 			const char *ln = oid_ln(d);
 			printf("%s%s", printed ? ", " : "", ln ? ln : d);
@@ -1309,7 +1336,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 	{
 		Rd ar = rd_in(&tbs, &sigalg);
 		Hdr o = rd_next(&ar, "signature algorithm");
-		char txt[OIDTEXTMAX];
+		char txt[oid_len(&o, b) + 1];
 		const char *d = oid_of(&o, b, txt);
 		const char *ln = oid_ln(d);
 		printf("sigalg=%s\n", ln ? ln : d);
@@ -1352,7 +1379,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 
 		Rd ar = rd_in(&sr, &algh);
 		Hdr o = rd_next(&ar, "public key algorithm");
-		char txt[OIDTEXTMAX];
+		char txt[oid_len(&o, b) + 1];
 		const char *d = oid_of(&o, b, txt);
 		const char *ln = oid_ln(d);
 		printf("keyalg=%s\n", ln ? ln : d);
@@ -1393,7 +1420,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 			printf("keybits=%lu\n", int_bits(&mod, b));
 		} else if (strcmp(d, "1.2.840.10045.2.1") == 0) {
 			Hdr par = rd_next(&ar, "EC parameters");
-			char ct[OIDTEXTMAX];
+			char ct[oid_len(&par, b) + 1];
 			const char *cd = oid_of(&par, b, ct);
 			unsigned bits = 0;
 			for (size_t i = 0; i < sizeof curvebits / sizeof *curvebits; i++)
@@ -1454,7 +1481,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 			expect(&e, CLS_UNIV, 16, 1, "extension");
 			Rd ir = rd_in(&lr, &e);
 			Hdr o = rd_next(&ir, "extnID");
-			char txt[OIDTEXTMAX];
+			char txt[oid_len(&o, b) + 1];
 			const char *d = oid_of(&o, b, txt);
 			int crit = 0;
 			Hdr next = rd_next(&ir, "extension");
@@ -1487,7 +1514,7 @@ static void cmd_cert(const uint8_t *b, size_t n) {
 		 * openssl refusing were a byte in here. */
 		Rd oar = rd_in(&cert, &outer);
 		Hdr oalg = rd_next(&oar, "signatureAlgorithm");
-		char txt[OIDTEXTMAX];
+		char txt[oid_len(&oalg, b) + 1];
 		oid_of(&oalg, b, txt);
 		alg_params(&oar, "signatureAlgorithm");
 	}

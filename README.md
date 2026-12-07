@@ -267,12 +267,13 @@ whatever is in `/etc/ssl/certs`, so the share that moves with the machine is
 visible and the share that does not can have a floor. Both are in
 [Breaking the harness on purpose](#breaking-the-harness-on-purpose).
 
-`make test` depends on `make overread`, which is the sanitizer gate on the two
-places in the program where a buffer could be larger than its contents. It
-prints two lines of its own above the suite:
+`make test` depends on `make overread`, which is the sanitizer gate on the
+three places in the program where a buffer could be larger than its contents.
+It prints three lines of its own above the suite:
 
 ```
 ok    overread: ASan sees the planted read one byte past the file
+ok    overread: ASan sees the planted read past the OID text
 ok    overread: ASan sees the planted read past the attribute array
 ```
 
@@ -283,7 +284,10 @@ else, so 86 cannot be read as a refusal, a usage error or a crash.
 wants a `heap-buffer-overflow`. `-DDERX_OVERREAD_ATV` reads `a[na]` in
 `print_name()`, one past the attributes a certificate's name actually carried,
 and wants a `dynamic-stack-buffer-overflow`, which is a different class and is
-asked for by name rather than as "some error happened". Everything either one
+asked for by name rather than as "some error happened".
+`-DDERX_OVERREAD_OID` reads one past the dotted text of an OBJECT IDENTIFIER
+and wants the same class, for the same reason: that text used to live in
+`char txt[OIDTEXTMAX]`, 512 bytes holding the seven characters of `2.5.4.3`. Everything either one
 builds lives in a fresh `mktemp -d` and is removed, so nothing is left in the
 tree.
 
@@ -774,6 +778,18 @@ extraction has stopped seeing part of `derx.c`.
   computes `(n-1)*8 + 0`, because the bit-counting loop contributes nothing for
   a zero top byte. The two differ only on a second pad byte, which X.690 8.3.2
   forbids and which `int_check()` refuses before `int_bits()` ever runs.
+- The fix for that buffer did not travel one function, and this is what
+  finding the rest cost. `print_name()`'s attribute array was sized to a
+  counting pass and the dotted text of an OBJECT IDENTIFIER was still held in
+  `char txt[OIDTEXTMAX]` at every one of the eight places that reads one: 512
+  bytes for the seven characters of `2.5.4.3`. A read one past the text,
+  built with `-fsanitize=address,undefined`, printed no diagnostic of any
+  kind and exited 0. Every caller sizes its buffer to a counting pass over
+  the OID now, `oid_text()` taking a NULL output to mean "count only", and
+  the same read is a `dynamic-stack-buffer-overflow`. `make overread` plants
+  it. Both suites stay at 402 passed with the change, so the gate is again
+  the only witness.
+
 - The buffer that was larger than its contents is fixed, and this entry stays
   because of what it took to see. `print_name()` held the flattened
   attributes of a distinguished name in `Atv a[256]` where the certificates
