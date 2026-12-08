@@ -776,6 +776,24 @@ pass did not reach.
       written yet. The search here took one grep and found two instances in
       a 1,546-line file that had just had the same fix applied twice.
 
+- [x] Ask of every rule in derx whether it is applied at the right level,
+      rather than only whether it is applied.
+      Two candidates, measured rather than reasoned about. The RDN grouping
+      in print_name() is the one that looked most exposed: a Name is a
+      SEQUENCE OF SET OF attributes and the whole structure survives in one
+      flat array as a per-attribute set number, which decides whether
+      RFC2253 joins two attributes with + or with a comma. Replacing that
+      with an unconditional comma fails one assertion, cert fields:
+      dn-multivalue, so the two levels are pinned by a fixture that was
+      already there. Ruled out.
+      The one that was not pinned is in the harness and has its own commit:
+      certsweep compared nine of the lines derx cert prints and dropped
+      every ext= line.
+      why: dbginfo compared DIEs as a multiset of (tag, name) and a multiset
+      has no parents, so flattening its tree left the suite green. The
+      question is cheap to ask of any rule that spans two levels, and both
+      answers here took one plant each.
+
 ### Milestone 2: the extensions that are names only
 
 - [ ] CRL distribution points, authority information access and certificate

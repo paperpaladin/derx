@@ -244,7 +244,7 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2958 logged, each matching exactly one of 67 formats
+ok    refusals: 2963 logged, each matching exactly one of 67 formats
 ok    refusals: 65 of 67 reached, the rest the written-down set
 ok    assertions: 381 above this line, the number this file expects
 ok    elements: 5775 from the fixtures, 9484 from the trust store
@@ -629,7 +629,11 @@ including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-65 of the 67 are reached by the 2,958 refusals a run provokes. The other two
+65 of the 67 are reached by the refusals a run provokes, about 2,960 of them.
+That figure moves a little from run to run and the exact one is in the output
+rather than here: most of those refusals come from the fuzzer, whose corpus
+holds certificates openssl generates with a fresh key each run. What does not
+move is which formats were reached. The other two
 are written down in `t/run.sh` entry by entry rather than left as a ratio, so
 a new refusal with no test fails the suite instead of moving a percentage:
 
