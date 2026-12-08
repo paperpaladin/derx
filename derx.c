@@ -434,7 +434,6 @@ static void oid_text(const uint8_t *p, size_t n, char *out, size_t *outlen) {
 		while (p[i] & 0x80) i++;   /* the final byte above guarantees a stop */
 		i++;
 
-		char buf[OIDARCDIGITS + 24];
 		if (first) {
 			uint64_t v = 0;
 			for (size_t j = beg; j < i; j++) {
@@ -443,9 +442,13 @@ static void oid_text(const uint8_t *p, size_t n, char *out, size_t *outlen) {
 				v = (v << 7) | (p[j] & 0x7fu);
 			}
 			unsigned long x = v < 80 ? (unsigned long)(v / 40) : 2;
-			snprintf(buf, sizeof buf, "%lu.%llu", x,
+			/* "2." and twenty digits at most, since v is a
+			 * uint64. snprintf truncates rather than overruns
+			 * and the result is only ever read as a string. */
+			char two[24];
+			snprintf(two, sizeof two, "%lu.%llu", x,
 			         (unsigned long long)(v - 40 * x));
-			oid_append(out, outlen, buf);
+			oid_append(out, outlen, two);
 			first = 0;
 			continue;
 		}
@@ -470,11 +473,16 @@ static void oid_text(const uint8_t *p, size_t n, char *out, size_t *outlen) {
 				carry /= 10;
 			}
 		}
-		buf[0] = '.';
+		/* Sized to the digits this arc actually produced. The buffer
+		 * this replaces was OIDARCDIGITS + 24 bytes, so a three-digit
+		 * arc left 148 of them unused and a read past the text was
+		 * inside the array. */
+		char arc[nd + 2];
+		arc[0] = '.';
 		size_t w = 1;
-		for (size_t k = nd; k-- > 0;) buf[w++] = (char)('0' + d[k]);
-		buf[w] = '\0';
-		oid_append(out, outlen, buf);
+		for (size_t k = nd; k-- > 0;) arc[w++] = (char)('0' + d[k]);
+		arc[w] = '\0';
+		oid_append(out, outlen, arc);
 	}
 }
 
@@ -1039,8 +1047,18 @@ static void print_time(const Hdr *h, const uint8_t *b, const char *what) {
 			die("%s: non-digit in the timestamp at %zu", what, h->off);
 	if (p[ndigit] != 'Z')
 		die("%s: timestamp is not UTC (no trailing Z) at %zu", what, h->off);
-	int d[14];
+	/* Sized to the digits this timestamp has, not to the longer of the two
+	 * forms. `int d[14]` held the 12 of a UTCTime and a read at d[ndigit]
+	 * stayed inside it, which is the same blindness as the OID text
+	 * buffers: measured, no diagnostic from ASan or UBSan. */
+	int d[ndigit];
 	for (size_t i = 0; i < ndigit; i++) d[i] = p[i] - '0';
+#ifdef DERX_OVERREAD_TIME
+	/* The witness for the fourth probe in `make overread`. Inside
+	 * `int d[14]` this read was two slots short of the end of the array
+	 * for every UTCTime, and neither sanitizer had anything to say. */
+	fprintf(stderr, "derx: time probe read %d\n", d[ndigit]);
+#endif
 	size_t o;
 	if (year < 0) {
 		year = d[0] * 10 + d[1];

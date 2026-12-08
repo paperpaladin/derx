@@ -752,12 +752,29 @@ pass did not reach.
       over the OID, the same read is a dynamic-stack-buffer-overflow and
       make overread plants it as a third probe. make test and make test-asan
       both stay at 402 passed, so the gate is the only witness.
-      remains: a grep of the whole file for the same shape, which is the
-      step that should have come before this fix rather than after it.
       why: nine independent discoveries of this shape across the collection
       say the correct response to the third was a mechanical search, not a
       careful fix. Here the careful fix had already landed and the grep one
       function away had not been run.
+
+- [x] Grep the whole file for the shape, rather than the function that was
+      fixed last.
+      Two more: print_time() held the twelve digits of a UTCTime in
+      int d[14], sized to the longer of the two forms it reads, where a read
+      at d[ndigit] produced no diagnostic from ASan or UBSan and exit 0; and
+      oid_text() built every arc of the dotted text in one
+      char buf[OIDARCDIGITS + 24], 152 bytes where a three-digit arc writes
+      four. Both sized to their contents, the timestamp one gated by a
+      fourth probe in make overread. The arc one is not gated and the README
+      says so.
+      remains: unsigned char d[OIDARCDIGITS] in oid_text(), whose 128 bytes
+      are the bound while the long multiplication grows into them, and the
+      two snprintf scratch buffers. No sizing fix reaches either and both
+      are named in the README.
+      why: nine independent discoveries of this shape across the collection
+      say a defect class found repeatedly by hand is a search nobody has
+      written yet. The search here took one grep and found two instances in
+      a 1,546-line file that had just had the same fix applied twice.
 
 ### Milestone 2: the extensions that are names only
 

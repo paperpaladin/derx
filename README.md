@@ -268,13 +268,14 @@ visible and the share that does not can have a floor. Both are in
 [Breaking the harness on purpose](#breaking-the-harness-on-purpose).
 
 `make test` depends on `make overread`, which is the sanitizer gate on the
-three places in the program where a buffer could be larger than its contents.
-It prints three lines of its own above the suite:
+four places in the program where a buffer could be larger than its contents.
+It prints four lines of its own above the suite:
 
 ```
 ok    overread: ASan sees the planted read one byte past the file
 ok    overread: ASan sees the planted read past the OID text
 ok    overread: ASan sees the planted read past the attribute array
+ok    overread: ASan sees the planted read past the timestamp digits
 ```
 
 Each builds a binary with a deliberate read compiled in and fails unless ASan
@@ -287,7 +288,9 @@ and wants a `dynamic-stack-buffer-overflow`, which is a different class and is
 asked for by name rather than as "some error happened".
 `-DDERX_OVERREAD_OID` reads one past the dotted text of an OBJECT IDENTIFIER
 and wants the same class, for the same reason: that text used to live in
-`char txt[OIDTEXTMAX]`, 512 bytes holding the seven characters of `2.5.4.3`. Everything either one
+`char txt[OIDTEXTMAX]`, 512 bytes holding the seven characters of `2.5.4.3`.
+`-DDERX_OVERREAD_TIME` reads one past the digits of a timestamp, which lived
+in `int d[14]` whatever the timestamp was. Everything either one
 builds lives in a fresh `mktemp -d` and is removed, so nothing is left in the
 tree.
 
@@ -789,6 +792,27 @@ extraction has stopped seeing part of `derx.c`.
   the same read is a `dynamic-stack-buffer-overflow`. `make overread` plants
   it. Both suites stay at 402 passed with the change, so the gate is again
   the only witness.
+
+  Then the grep that should have come first, over the whole file rather than
+  the function that had just been fixed. It found two more. `print_time()`
+  held the twelve digits of a UTCTime in `int d[14]`, sized to the longer of
+  the two forms it reads, so a read at `d[ndigit]` sat two slots short of the
+  end: measured, no diagnostic from either sanitizer and exit 0. And
+  `oid_text()` built every arc of the dotted text in one
+  `char buf[OIDARCDIGITS + 24]`, 152 bytes where a three-digit arc writes
+  four. Both are sized to their contents now, which for the arc meant
+  splitting the buffer into the two unrelated things it was holding: the
+  packed first two arcs, which `snprintf` bounds to 24 bytes, and the decimal
+  text of one later arc, which is a VLA of the digits that arc produced. The
+  timestamp fix is gated by the fourth probe; the arc one is not, because
+  planting a read there needs an OID with a multi-digit arc and a fifth
+  build, and that is said here rather than left for someone to assume.
+
+  What no sizing reaches: `unsigned char d[OIDARCDIGITS]`, the working digit
+  array of the long multiplication, whose 128 bytes *are* the bound while it
+  grows one digit at a time, and the two small `snprintf` scratch buffers,
+  which are bounded by `snprintf` and only ever read as strings. Said here
+  rather than left as a claim that the program has none left.
 
 - The buffer that was larger than its contents is fixed, and this entry stays
   because of what it took to see. `print_name()` held the flattened

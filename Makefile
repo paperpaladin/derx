@@ -25,6 +25,14 @@ test: derx overread
 # or a segfault. The fixture is the two bytes 05 00, a DER NULL, which makes
 # the exact allocation two bytes long and b[2] one past the end of it.
 #
+# The fourth probe is the digits of a timestamp. print_time() held the twelve
+# of a UTCTime in `int d[14]`, sized to the longer of the two forms it reads,
+# so a read at d[ndigit] was two slots short of the end of the array:
+# measured, no diagnostic from ASan or UBSan and exit 0. Sized to the digits
+# the timestamp has, the same read is a dynamic-stack-buffer-overflow. It
+# reuses the certificate the attribute-array probe generates, since a
+# certificate is where a timestamp arrives.
+#
 # The third probe is the dotted text of an OBJECT IDENTIFIER. Every caller
 # held it in `char txt[OIDTEXTMAX]`, 512 bytes for the seven characters of
 # 2.5.4.3, which is the same blindness as the two below and in eight places
@@ -34,8 +42,10 @@ test: derx overread
 # already was, so the same read is a dynamic-stack-buffer-overflow. The fix
 # that reached print_name() had not travelled one function.
 #
-# The second probe is the same idea for the only other place in derx.c where
-# a buffer could be larger than its data. print_name() held the flattened
+# The second probe is the same idea for the attribute array of a
+# distinguished name. "The only other place in derx.c where a buffer could be
+# larger than its data" is what this comment used to say, and a grep of the
+# file found three more. print_name() held the flattened
 # attributes of a distinguished name in `Atv a[256]` and the certificates
 # here use at most five, so a read at a[na] stayed inside the array:
 # measured with this exact probe, ASan and UBSan both reported nothing and
@@ -108,6 +118,24 @@ overread: derx.c
 	else \
 		echo "FAIL  overread: openssl would not generate a certificate,"; \
 		echo "      so the attribute-array probe had no input to read."; \
+		bad=1; \
+	fi; \
+	$(SANBUILD) -DDERX_OVERREAD_TIME -o "$$W/p4" derx.c || \
+		{ rm -rf "$$W"; exit 1; }; \
+	if [ -f "$$W/c.der" ]; then \
+		$(PROBEOPT) "$$W/p4" cert "$$W/c.der" > /dev/null 2> "$$W/log4"; \
+		s=$$?; \
+		if [ $$s -eq 86 ] && \
+		   grep -q dynamic-stack-buffer-overflow "$$W/log4"; then \
+			echo "ok    overread: ASan sees the planted read past the timestamp digits"; \
+		else \
+			echo "FAIL  overread: exit $$s, no dynamic-stack-buffer-overflow."; \
+			echo "      print_time() is holding the digits in an array"; \
+			echo "      larger than the timestamp again."; \
+			sed 's/^/      | /' "$$W/log4"; bad=1; \
+		fi; \
+	else \
+		echo "FAIL  overread: no certificate for the timestamp probe"; \
 		bad=1; \
 	fi; \
 	rm -rf "$$W"; exit $$bad
