@@ -682,50 +682,83 @@ with, and it says so.
 
 ### What derx refuses that openssl accepts
 
-Forty-two cases in `derx parse` and fourteen more in `derx cert`. DER is a
-subset of BER and openssl reads BER, so each of these is a second encoding of
-a value that DER already has one encoding for. Each one is asserted in the
-suite *including openssl's exit 0*, so the divergence is measured, not
-described. Twenty-five of the forty-two are the wrong form of one tag, a
-row each in the table below:
+Forty-two cases in `derx parse` and fourteen more in `derx cert`. Each one is
+asserted in the suite *including openssl's exit 0*, so the divergence is
+measured, not described. Twenty-five of the forty-two are the wrong form of
+one tag, a row each in the table below.
 
-| input | openssl | derx |
-|---|---|---|
-| indefinite length | `l=inf` | refused |
-| long-form length for a length under 128 | read | refused |
-| long-form length with leading zero octets | read | refused |
-| INTEGER with a redundant leading `00` or `FF` | `BAD INTEGER` | refused |
-| INTEGER of zero length | `BAD INTEGER:[]` | refused |
-| BOOLEAN `TRUE` encoded as `01` | `:1` | refused |
-| BOOLEAN of two bytes | `BAD BOOLEAN` | refused |
-| OID of zero length | `BAD OBJECT:[]` | refused |
-| OID arc padded with a zero septet | `BAD OBJECT` | refused |
-| OID content ending mid-arc | `BAD OBJECT` | refused |
-| a first arc of more than 64 bits | `2.1180591620717411303343` | refused |
-| a later arc of more than 128 decimal digits | all 129 printed | refused |
-| a dotted text longer than 512 characters | all 803 printed | refused |
-| constructed OCTET STRING, and the other 21 tags that may only be primitive | read and descended | refused |
-| EXTERNAL, SEQUENCE or SET in the primitive form | read | refused |
-| high tag number padded with a zero septet | read | refused |
-| high tag number form used for a tag below 31 | read | refused |
-| SEQUENCE or BIT STRING as an attribute value | dumped as hex | refused |
-| `critical FALSE` encoded explicitly | read as not critical | refused |
-| a critical flag of `01` | read as critical | refused |
-| a `keyUsage` BIT STRING with no unused-bits octet | read, no usage printed | refused |
-| a `keyUsage` declaring 9 unused bits | read, no usage printed | refused |
-| `policyConstraints` with `[1]` constructed | read, extension not decoded | refused |
-| a version INTEGER of six bytes | read | refused |
-| a `notBefore` in month 13 | read | refused |
-| a modulus with two leading zero bytes | padding ignored | refused |
-| a NULL after the certificate | first object taken | refused |
-| an RSAPublicKey with no publicExponent | `Unable to load Public Key`, no key size | refused |
-| a NULL after the publicExponent | `Unable to load Public Key`, no key size | refused |
-| a name with more than 256 attributes | read | refused by name |
+This section used to open by saying that DER is a subset of BER, openssl reads
+BER, and so "each of these is a second encoding of a value that DER already
+has one encoding for". That is true of seven rows and false of the rest, which
+matters because it understates `derx`'s position: in thirteen of these cases
+X.690 forbids the encoding outright and openssl reads it anyway, so `derx` is
+following the specification rather than being strict about a sender's option.
+The clauses are from X.690 (02/2021), ISO/IEC 8825-1:2021, read rather than
+recalled.
 
-The last group is the one worth defending. `derx` is narrower than openssl
-about distinguished names on purpose: it never prints a name openssl would have
-refused to read. For a tool whose output somebody might compare against
-something, that is the safe direction.
+The last column says which kind each row is. **BER** is a second encoding BER
+permits and DER does not. **forbidden** is an encoding the specification does
+not allow at all. **ours** is a limit of `derx`'s own, refusing valid DER.
+
+| input | openssl | derx | kind |
+|---|---|---|---|
+| indefinite length | `l=inf` | refused | BER: 8.1.3.2 b) permits it, 10.1 forbids it |
+| long-form length for a length under 128 | read | refused | BER: 8.1.3.3 makes the form a sender's option, 10.1 wants the minimum octets |
+| long-form length with leading zero octets | read | refused | BER: 8.1.3.5 NOTE 2 is explicit that more octets than the minimum are a sender's option |
+| INTEGER with a redundant leading `00` or `FF` | `BAD INTEGER` | refused | forbidden: 8.3.2 a) and b) |
+| INTEGER of zero length | `BAD INTEGER:[]` | refused | forbidden: 8.3.1, one or more octets |
+| BOOLEAN `TRUE` encoded as `01` | `:1` | refused | BER: 8.2.2 allows any non-zero octet, 11.1 requires all eight bits set |
+| BOOLEAN of two bytes | `BAD BOOLEAN` | refused | forbidden: 8.2.1, a single octet |
+| OID of zero length | `BAD OBJECT:[]` | refused | forbidden: 8.19.2 and 8.19.3 |
+| OID arc padded with a zero septet | `BAD OBJECT` | refused | forbidden: 8.19.2, the leading octet of a subidentifier shall not be `80` |
+| OID content ending mid-arc | `BAD OBJECT` | refused | forbidden: 8.19.2, bit 8 of the last octet of a subidentifier is zero |
+| a first arc of more than 64 bits | `2.1180591620717411303343` | refused | ours |
+| a later arc of more than 128 decimal digits | all 129 printed | refused | ours |
+| a dotted text longer than 512 characters | all 803 printed | refused | ours |
+| constructed OCTET STRING, and the other 21 tags that may only be primitive | read and descended | refused | BER: 8.7.1 makes the form a sender's option, 10.2 forbids the constructed one |
+| EXTERNAL, SEQUENCE or SET in the primitive form | read | refused | forbidden: 8.9.1 and 8.11.1, shall be constructed |
+| high tag number padded with a zero septet | read | refused | forbidden: 8.1.2.4.2 c) |
+| high tag number form used for a tag below 31 | read | refused | forbidden: 8.1.2.2, tags 0 to 30 are a single octet |
+| SEQUENCE or BIT STRING as an attribute value | dumped as hex | refused | ours, and the one row where a published spelling exists: see below |
+| `critical FALSE` encoded explicitly | read as not critical | refused | BER: 11.5 omits a component equal to its default |
+| a critical flag of `01` | read as critical | refused | BER: 8.2.2 against 11.1, as above |
+| a `keyUsage` BIT STRING with no unused-bits octet | read, no usage printed | refused | forbidden: 8.6.2.3 |
+| a `keyUsage` declaring 9 unused bits | read, no usage printed | refused | forbidden: 8.6.2.2, the count is in the range zero to seven |
+| `policyConstraints` with `[1]` constructed | read, extension not decoded | refused | forbidden: 8.14.4 a), an implicit tag keeps the base encoding's form |
+| a version INTEGER of six bytes | read | refused | forbidden: RFC 5280 4.1.2.1, the version is 0, 1 or 2 |
+| a `notBefore` in month 13 | read | refused | forbidden: RFC 5280 4.1.2.5 |
+| a modulus with two leading zero bytes | padding ignored | refused | forbidden: 8.3.2 |
+| a NULL after the certificate | first object taken | refused | forbidden: nothing in the structure admits trailing bytes |
+| an RSAPublicKey with no publicExponent | `Unable to load Public Key`, no key size | refused | forbidden: RFC 8017 A.1.1 |
+| a NULL after the publicExponent | `Unable to load Public Key`, no key size | refused | forbidden: RFC 8017 A.1.1 |
+| a name with more than 256 attributes | read | refused by name | ours |
+
+The four `ours` rows that are limits are limits of this program, not readings
+of the specification: three OID bounds and `MAXATV`. Each has a `shortcut:`
+comment in `derx.c` naming its ceiling and its upgrade path, and each refuses
+input that is valid DER. They are in this table because the table is about
+what `derx` will not read, and keeping them out of it would make the table
+look like a list of openssl's faults.
+
+The attribute-value row is the one where `derx` declines a spelling a
+published document defines. RFC 2253 section 2.4 says that if the
+AttributeValue "is of a type which does not have a string representation
+defined for it, then it is simply encoded as an octothorpe character ('#'
+ASCII 35) followed by the hexadecimal representation of each of the bytes of
+the BER encoding", and that is exactly what openssl prints: `CN=#30020500` for
+a SEQUENCE value, measured. `derx` has that code and uses it only for a string
+value under an attribute type it cannot name, so refusing here is a choice
+rather than a missing renderer.
+
+It is kept, for a reason that is about the oracle rather than about the RFC.
+openssl's `X509_NAME` template accepts BIT STRING and SEQUENCE as attribute
+values and refuses INTEGER and VisibleString, declining to read the
+certificate at all for those. Printing `#hex` for everything would mean
+printing a name openssl refuses to produce; printing it for exactly the two
+openssl takes would mean copying one program's mask, which is the thing this
+project refuses to do about name rendering elsewhere. So the two shapes stay
+refused and the suite records that two of the four are shared judgements and
+two are `derx` alone, rather than averaging them.
 
 ## Every refusal derx can print
 
