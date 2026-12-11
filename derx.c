@@ -1251,6 +1251,19 @@ static int gn_render(const Hdr *h) {
 	}
 }
 
+/* Four octets as dotted decimal, sixteen as eight uppercase hex groups with
+ * no :: compression, which is how openssl prints both. Split out because a
+ * name constraint renders an address twice, once as the address and once as
+ * the mask, and does it under a different label. */
+static void put_ip(const uint8_t *p, size_t n) {
+	if (n == 4)
+		printf("%u.%u.%u.%u", p[0], p[1], p[2], p[3]);
+	else
+		for (int g = 0; g < 8; g++)
+			printf("%s%X", g ? ":" : "",
+			       (p[2 * g] << 8) | p[2 * g + 1]);
+}
+
 static void gn_put(const Hdr *h, const uint8_t *b) {
 	const uint8_t *p = content(h, b);
 	switch (h->tag) {
@@ -1259,12 +1272,7 @@ static void gn_put(const Hdr *h, const uint8_t *b) {
 	case 6: fputs("URI:", stdout);   fwrite(p, 1, h->len, stdout); break;
 	default:
 		fputs("IP Address:", stdout);
-		if (h->len == 4)
-			printf("%u.%u.%u.%u", p[0], p[1], p[2], p[3]);
-		else
-			for (int g = 0; g < 8; g++)
-				printf("%s%X", g ? ":" : "",
-				       (p[2 * g] << 8) | p[2 * g + 1]);
+		put_ip(p, h->len);
 	}
 }
 
@@ -1561,6 +1569,93 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			gn_put(&h, b);
 		}
 		return printed;
+	}
+	if (strcmp(dotted, "2.5.29.30") == 0) {        /* Name Constraints */
+		/* RFC 5280 4.2.1.10: a SEQUENCE of two optional IMPLICIT
+		 * GeneralSubtrees, [0] permitted and [1] excluded. openssl
+		 * writes "Permitted:" and "Excluded:" at four spaces with
+		 * each subtree's base at six, permitted first whatever order
+		 * the config asked for, and prints nothing at all for a
+		 * subtree's minimum or maximum. That last one is measured
+		 * rather than assumed: a hand-built subtree carrying a
+		 * minimum of 1 prints just its base and openssl exits 0. derx
+		 * reads both fields and prints nothing for them, which is
+		 * what it already does with an AlgorithmIdentifier's
+		 * parameters, and reading them is what puts them through the
+		 * INTEGER rules.
+		 *
+		 * The iPAddress base is a different rendering from a
+		 * subjectAltName's. Here it is eight octets or thirty-two,
+		 * printed as "IP:address/mask"; there it is four or sixteen,
+		 * printed as "IP Address:address". Measured both ways, and
+		 * they are different code in openssl too.
+		 *
+		 * No one-line form: the shortest value is a "Permitted:" line
+		 * and one subtree under it. */
+		Hdr s = rd_next(&v, "nameConstraints");
+		expect(&s, CLS_UNIV, 16, 1, "nameConstraints");
+		rd_end(&v, "nameConstraints");
+		for (int pass = 0; pass < 2; pass++) {
+			Rd i = rd_in(&v, &s);
+			int n = 0;
+			for (unsigned which = 0; which < 2; which++) {
+				if (!rd_more(&i)) break;
+				Hdr gs = rd_peek(&i, "nameConstraints");
+				if (gs.cls != CLS_CONT || gs.tag != which || !gs.cons)
+					continue;
+				rd_next(&i, "generalSubtrees");
+				Rd sub = rd_in(&i, &gs);
+				if (!rd_more(&sub)) return 0;
+				if (pass) {
+					ext_cont(4);
+					fputs(which == 0 ? "Permitted:" : "Excluded:",
+					      stdout);
+				}
+				n++;
+				while (rd_more(&sub)) {
+					Hdr st = rd_next(&sub, "generalSubtree");
+					expect(&st, CLS_UNIV, 16, 1, "generalSubtree");
+					Rd sr = rd_in(&sub, &st);
+					Hdr base = rd_next(&sr, "base");
+					int isip = base.cls == CLS_CONT &&
+						   !base.cons && base.tag == 7 &&
+						   (base.len == 8 || base.len == 32);
+					if (!isip && !gn_render(&base)) return 0;
+					if (rd_more(&sr)) {
+						Hdr m = rd_peek(&sr, "minimum");
+						if (m.cls == CLS_CONT && m.tag == 0 &&
+						    !m.cons) {
+							rd_next(&sr, "minimum");
+							int_value(&m, b);
+						}
+					}
+					if (rd_more(&sr)) {
+						Hdr m = rd_next(&sr, "maximum");
+						if (m.cls != CLS_CONT || m.tag != 1 ||
+						    m.cons)
+							return 0;
+						int_value(&m, b);
+					}
+					rd_end(&sr, "generalSubtree");
+					n++;
+					if (!pass) continue;
+					ext_cont(6);
+					if (isip) {
+						const uint8_t *p = content(&base, b);
+						size_t half = base.len / 2;
+						fputs("IP:", stdout);
+						put_ip(p, half);
+						putchar('/');
+						put_ip(p + half, half);
+					} else {
+						gn_put(&base, b);
+					}
+				}
+			}
+			if (n == 0) return 0;
+			rd_end(&i, "nameConstraints");
+		}
+		return 1;
 	}
 	if (strcmp(dotted, "2.5.29.16") == 0) {        /* Private Key Usage Period */
 		/* RFC 3280 4.2.1.4, dropped from RFC 5280: a SEQUENCE of two

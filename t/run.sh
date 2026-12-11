@@ -444,6 +444,42 @@ noticeNumbers = 42
 CNF
 gen ext-cpref     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=cpref' \
 	-config "$T/cpref.cnf" -extensions ext
+# nameConstraints, which none of the 148 certificates here carries. Three
+# fixtures. The first has permitted and excluded subtrees over four
+# GeneralName kinds, which is what established that openssl prints Permitted
+# before Excluded whatever order the config asked for, and that a subtree's
+# iPAddress is eight octets printed as "IP:address/mask" rather than a
+# subjectAltName's four printed as "IP Address:address". The second is the
+# same for IPv6, thirty-two octets. The third is raw DER, a subtree carrying a
+# minimum of 1, because openssl's config has no syntax for one: openssl prints
+# the base and nothing else for it, measured, so derx reads the field and
+# prints nothing for it too.
+cat > "$T/nc.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+[dn]
+[ext]
+basicConstraints = CA:TRUE
+subjectKeyIdentifier = hash
+nameConstraints = permitted;DNS:.example.com,permitted;email:.example.org,excluded;DNS:bad.example.com,permitted;URI:.uri.example,permitted;IP:10.0.0.0/255.0.0.0
+CNF
+gen ext-nc        -newkey rsa:2048 -sha256 -days 365 -subj '/CN=nc' \
+	-config "$T/nc.cnf" -extensions ext
+cat > "$T/nc6.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+[dn]
+[ext]
+basicConstraints = CA:TRUE
+subjectKeyIdentifier = hash
+nameConstraints = permitted;IP:2001:db8::/ffff:ffff::,excluded;IP:192.0.2.0/255.255.255.0,permitted;DNS:.a.example
+CNF
+gen ext-nc6       -newkey rsa:2048 -sha256 -days 365 -subj '/CN=nc6' \
+	-config "$T/nc6.cnf" -extensions ext
+# 30 12 A0 10 30 0E [82 09 "a.example"] [80 01 01]: one permitted subtree
+# whose base is a dNSName and which carries a minimum of 1.
+gen ext-ncmin     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=ncmin' \
+	-addext '2.5.29.30=DER:30:12:A0:10:30:0E:82:09:61:2E:65:78:61:6D:70:6C:65:80:01:01'
 # privateKeyUsagePeriod, three shapes, built as raw DER because the name form
 # of -addext refuses the argument. The content octets are a SEQUENCE of two
 # optional IMPLICIT GeneralizedTimes: 80 0F "20260101000000Z" is the notBefore
@@ -755,7 +791,7 @@ derx_ext() { # derx_ext FILE NAME
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
        authorityKeyIdentifier subjectAltName inhibitAnyPolicy
        policyConstraints authorityInfoAccess crlDistributionPoints
-       certificatePolicies privateKeyUsagePeriod'
+       certificatePolicies privateKeyUsagePeriod nameConstraints'
 
 # Whether a decline is one anything here has named. openssl rendered the value
 # and the `ext=` form can hold it, in one line or several, so a "?" is derx
@@ -845,7 +881,8 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
          ext-pc-req ext-pc-inh ext-pc-both ext-aia ext-aia1 ext-crldp \
-         ext-cp ext-cpref ext-pkup-both ext-pkup-nb ext-pkup-na pss; do
+         ext-cp ext-cpref ext-pkup-both ext-pkup-nb ext-pkup-na \
+         ext-nc ext-nc6 ext-ncmin pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1657,7 +1694,7 @@ if [ "$ncert" -ge 100 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# The same twelve extensions, counted one at a time.
+# The same thirteen extensions, counted one at a time.
 #
 # What this replaces was a floor of two agreements per certificate and a
 # ceiling of twenty declines over the whole group. Both held, and neither
@@ -1689,6 +1726,7 @@ fi
 #   crlDistributionPoints        12        0     0.081  ncert/20          1
 #   certificatePolicies           7        0     0.047  ncert/30          2
 #   privateKeyUsagePeriod         1        0     0.007  0                 3
+#   nameConstraints               0        0     0.000  0                 3
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
@@ -1725,11 +1763,11 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=29
+fxexp_basicConstraints=32
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=29
-fxexp_authorityKeyIdentifier=26
+fxexp_subjectKeyIdentifier=32
+fxexp_authorityKeyIdentifier=27
 fxexp_subjectAltName=1
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
@@ -1737,6 +1775,7 @@ fxexp_authorityInfoAccess=2
 fxexp_crlDistributionPoints=1
 fxexp_certificatePolicies=2
 fxexp_privateKeyUsagePeriod=3
+fxexp_nameConstraints=3
 
 ebad=''
 # Nine, counted, not assumed. A per-extension check that iterates $EXTSN cannot
@@ -1749,9 +1788,9 @@ ebad=''
 # running. This line does.
 # shellcheck disable=SC2086
 enames=$(set -- $EXTSN; echo $#)
-if [ "$enames" -ne 12 ]; then
+if [ "$enames" -ne 13 ]; then
 	bad 'per-extension counts' \
-	    "EXTSN names $enames extensions, not the 12 derx decodes:" \
+	    "EXTSN names $enames extensions, not the 13 derx decodes:" \
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
@@ -1787,6 +1826,8 @@ $sn: $x fixture agreements, expected exactly $e"
 	# because a store this file accepts at 100 certificates cannot be
 	# asked to keep that one.
 	privateKeyUsagePeriod)                          amin=0 ;;
+	# None of the 148, so the three fixtures are all of its coverage.
+	nameConstraints)                                amin=0 ;;
 	esac
 	# The declines have no ceiling, because a ceiling is the wrong
 	# instrument: an extra decline is a defect or it is not, and that
@@ -1807,7 +1848,7 @@ done
 if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
-	ok 'per-extension counts: twelve extensions, each above its own floor'
+	ok 'per-extension counts: thirteen extensions, each above its own floor'
 fi
 
 # derx answered only where openssl was asked. See answered() above: the six
@@ -2755,9 +2796,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 435 ]; then
+if [ "$_ran" -ne 444 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 435" \
+	    "$_ran assertions above this line, expected 444" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

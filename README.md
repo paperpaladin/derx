@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,615 DER elements** compare identically, of which 9,484 come
+Currently **15,742 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -260,8 +260,9 @@ ok    cert extension values: 499 compared, 0 disagreed with openssl
       crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
       certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
       privateKeyUsagePeriod    trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 3
-ok    per-extension counts: twelve extensions, each above its own floor
-ok    every extension value derx prints has an oracle (12 of 12 extensions answered)
+      nameConstraints          trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
+ok    per-extension counts: thirteen extensions, each above its own floor
+ok    every extension value derx prints has an oracle (13 of 13 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -312,11 +313,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2967 logged, each matching exactly one of 69 formats
 ok    refusals: 67 of 69 reached, the rest the written-down set
-ok    assertions: 435 above this line, the number this file expects
-ok    elements: 6131 from the fixtures, 9484 from the trust store
+ok    assertions: 444 above this line, the number this file expects
+ok    elements: 6258 from the fixtures, 9484 from the trust store
 
-437 passed, 0 failed, 0 skipped
-15615 DER elements compared against openssl asn1parse
+446 passed, 0 failed, 0 skipped
+15742 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -436,13 +437,13 @@ Every expected value comes from it, so without it the suite would be comparing
 - From a certificate: version, serial, signature algorithm, issuer and subject
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
-- Twelve extensions decoded: basic constraints, key usage, extended key
+- Thirteen extensions decoded: basic constraints, key usage, extended key
   usage, subject key identifier, authority key identifier (keyid-only form),
   subject alternative name (DNS, IP, email, URI), inhibit any policy, policy
   constraints, authority information access, CRL distribution points
   (a fullName of renderable GeneralNames, with the reason flags),
-  certificate policies (the CPS and userNotice qualifiers), and private key
-  usage period. Every other extension's name
+  certificate policies (the CPS and userNotice qualifiers), private key usage
+  period, and name constraints. Every other extension's name
   and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
@@ -551,9 +552,9 @@ This is the half of the document that matters.
   disagreements for that reason, and each decline has to fall into one of the
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
-- The other extensions are names only. Name constraints, Netscape cert type,
-  and anything else: the extension's name and critical flag are printed and
-  compared, and the value prints as `?`.
+- The other extensions are names only. Netscape cert type, and anything else
+  the trust store or a fixture happens to carry: the extension's name and
+  critical flag are printed and compared, and the value prints as `?`.
   `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
   openssl renders both on a single line and the format therefore holds them.
   `authorityInfoAccess` has come off it too, and it is the first value that
@@ -612,6 +613,21 @@ This is the half of the document that matters.
   nothing else, which is the same thing the `policyConstraints` fixtures
   found: a missing optional field is where a decoder reads the next element as
   the one it expected.
+
+  `nameConstraints` is the last of the names-only group with an oracle, and
+  none of the 148 certificates carries one, so three fixtures are all of its
+  coverage. The first has permitted and excluded subtrees over four
+  GeneralName kinds and established two things: openssl prints `Permitted:`
+  before `Excluded:` whatever order the config asks for, and a subtree's
+  iPAddress is eight octets rendered as `IP:10.0.0.0/255.0.0.0`, where a
+  subjectAltName's four are `IP Address:10.0.0.1`. Different labels, different
+  lengths, and different code in openssl. The second fixture is the IPv6 form,
+  thirty-two octets. The third is raw DER, because openssl's config has no
+  syntax for a subtree's `minimum`: with one of 1 present, openssl prints the
+  base and nothing else, measured, so `derx` reads the field and prints
+  nothing for it, the way it already treats an AlgorithmIdentifier's
+  parameters. A subtree whose base is a directoryName still declines, for the
+  reason the authority key identifier does.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so

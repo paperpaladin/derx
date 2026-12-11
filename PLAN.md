@@ -889,7 +889,7 @@ pass did not reach.
       section, or decode only the values that need no escaping and keep
       declining the others, which is a decline with a reason rather than a
       decline for want of a decoder.
-- [ ] Name constraints, private key usage period.
+- [x] Name constraints, private key usage period.
       landed: `inhibitAnyPolicy` and `policyConstraints`, two of the four
       names this line started with. The
       whole value is one INTEGER, openssl prints the number on a line of its
@@ -920,12 +920,18 @@ pass did not reach.
       together, and openssl keeps all three shapes on one line. Both fields
       are IMPLICIT GeneralizedTimes; dropping the tag test on them is caught
       by the notAfter-only fixture and by nothing else.
-      remains: `nameConstraints`, which prints `Permitted:` and then one line
-      per subtree, so it needs the multi-line form, which now exists. What it
-      actually needs is a name renderer: openssl writes a subtree's
-      directoryName in the `C = GB, O = ...` form, which is the third name
-      format in this program's way and the same thing blocking the two items
-      above.
+      landed: `nameConstraints` as well, so this item is done. None of the
+      148 certificates here carries one and three fixtures are its whole
+      coverage. Two things measured: openssl prints `Permitted:` before
+      `Excluded:` whatever order the config asks for, and a subtree's
+      iPAddress is eight octets rendered `IP:10.0.0.0/255.0.0.0` where a
+      subjectAltName's four are `IP Address:10.0.0.1`, which is a second IP
+      renderer rather than a reuse. A subtree's `minimum` has no config
+      syntax, so the third fixture is raw DER through `-addext
+      2.5.29.30=DER:...`: openssl prints the base and nothing else for it, so
+      derx reads the field and prints nothing, and deleting that read makes
+      the fixture a refusal. A subtree whose base is a directoryName declines,
+      for the same reason the full authority key identifier does.
       why: a BLOCKED entry is a claim with a shelf life. This one was written
       from the behaviour of one openssl argument and generalised to "there is
       nothing to generate one with", and it also asserted something about the
