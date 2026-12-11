@@ -1562,6 +1562,49 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		}
 		return printed;
 	}
+	if (strcmp(dotted, "2.5.29.16") == 0) {        /* Private Key Usage Period */
+		/* RFC 3280 4.2.1.4, dropped from RFC 5280: a SEQUENCE of two
+		 * optional IMPLICIT GeneralizedTimes. openssl writes
+		 * "Not Before: " and "Not After: " on one line with a comma
+		 * between them when both are there, measured with each field
+		 * alone and with both.
+		 *
+		 * PLAN.md had this blocked on there being no way to build the
+		 * bytes: `openssl req -addext privateKeyUsagePeriod=...`
+		 * refuses the argument and nothing in the trust store carries
+		 * one. True of the name form, and not of
+		 * `-addext 2.5.29.16=DER:30:22:80:0F:...`, which hands openssl
+		 * the content octets directly. `openssl x509 -ext` then names
+		 * it `privateKeyUsagePeriod`, so the oracle is the same one
+		 * the other ten extensions use. */
+		Hdr s = rd_next(&v, "privateKeyUsagePeriod");
+		expect(&s, CLS_UNIV, 16, 1, "privateKeyUsagePeriod");
+		rd_end(&v, "privateKeyUsagePeriod");
+		Rd i = rd_in(&v, &s);
+		int printed = 0;
+		for (unsigned want = 0; want < 2; want++) {
+			if (!rd_more(&i)) break;
+			Hdr h = rd_peek(&i, "privateKeyUsagePeriod");
+			if (h.cls != CLS_CONT || h.tag != want || h.cons)
+				continue;
+			rd_next(&i, "privateKeyUsagePeriod");
+			/* X.690 8.14.4: an implicit tag replaces the universal
+			 * one and leaves the content octets alone, so these
+			 * are GeneralizedTimes that do not say so. print_time()
+			 * dispatches on the tag, and is handed the one the
+			 * base type would have carried, which is also what
+			 * keeps its length rule on them. */
+			Hdr g = h;
+			g.cls = CLS_UNIV;
+			g.tag = 24;
+			printf("%sNot %s: ", printed ? ", " : "",
+			       want == 0 ? "Before" : "After");
+			print_time(&g, b, want == 0 ? "notBefore" : "notAfter");
+			printed = 1;
+		}
+		rd_end(&i, "privateKeyUsagePeriod");
+		return printed;
+	}
 	if (strcmp(dotted, "2.5.29.32") == 0) {        /* Certificate Policies */
 		/* RFC 5280 4.2.1.4: SEQUENCE OF PolicyInformation. Walked
 		 * twice by cp_walk(), once to decide and once to print. */

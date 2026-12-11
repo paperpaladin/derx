@@ -444,6 +444,19 @@ noticeNumbers = 42
 CNF
 gen ext-cpref     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=cpref' \
 	-config "$T/cpref.cnf" -extensions ext
+# privateKeyUsagePeriod, three shapes, built as raw DER because the name form
+# of -addext refuses the argument. The content octets are a SEQUENCE of two
+# optional IMPLICIT GeneralizedTimes: 80 0F "20260101000000Z" is the notBefore
+# and 81 0F "20270101000000Z" the notAfter. PLAN.md had this item blocked on
+# there being no way to generate one; DER: is the way, and openssl x509 -ext
+# names the extension, so the oracle is the ordinary one.
+pkup() { # pkup NAME HEX
+	gen "$1" -newkey rsa:2048 -sha256 -days 365 -subj "/CN=$1" \
+		-addext "2.5.29.16=DER:$2"
+}
+pkup ext-pkup-both 30:22:80:0F:32:30:32:36:30:31:30:31:30:30:30:30:30:30:5A:81:0F:32:30:32:37:30:31:30:31:30:30:30:30:30:30:5A
+pkup ext-pkup-nb   30:11:80:0F:32:30:32:36:30:31:30:31:30:30:30:30:30:30:5A
+pkup ext-pkup-na   30:11:81:0F:32:30:32:37:30:31:30:31:30:30:30:30:30:30:5A
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -742,7 +755,7 @@ derx_ext() { # derx_ext FILE NAME
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
        authorityKeyIdentifier subjectAltName inhibitAnyPolicy
        policyConstraints authorityInfoAccess crlDistributionPoints
-       certificatePolicies'
+       certificatePolicies privateKeyUsagePeriod'
 
 # Whether a decline is one anything here has named. openssl rendered the value
 # and the `ext=` form can hold it, in one line or several, so a "?" is derx
@@ -832,7 +845,7 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
          ext-pc-req ext-pc-inh ext-pc-both ext-aia ext-aia1 ext-crldp \
-         ext-cp ext-cpref pss; do
+         ext-cp ext-cpref ext-pkup-both ext-pkup-nb ext-pkup-na pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1644,7 +1657,7 @@ if [ "$ncert" -ge 100 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# The same eleven extensions, counted one at a time.
+# The same twelve extensions, counted one at a time.
 #
 # What this replaces was a floor of two agreements per certificate and a
 # ceiling of twenty declines over the whole group. Both held, and neither
@@ -1675,6 +1688,7 @@ fi
 #   authorityInfoAccess           1        0     0.007  0                 1
 #   crlDistributionPoints        12        0     0.081  ncert/20          1
 #   certificatePolicies           7        0     0.047  ncert/30          2
+#   privateKeyUsagePeriod         1        0     0.007  0                 3
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
@@ -1711,17 +1725,18 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=26
+fxexp_basicConstraints=29
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=26
-fxexp_authorityKeyIdentifier=23
+fxexp_subjectKeyIdentifier=29
+fxexp_authorityKeyIdentifier=26
 fxexp_subjectAltName=1
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
 fxexp_crlDistributionPoints=1
 fxexp_certificatePolicies=2
+fxexp_privateKeyUsagePeriod=3
 
 ebad=''
 # Nine, counted, not assumed. A per-extension check that iterates $EXTSN cannot
@@ -1734,9 +1749,9 @@ ebad=''
 # running. This line does.
 # shellcheck disable=SC2086
 enames=$(set -- $EXTSN; echo $#)
-if [ "$enames" -ne 11 ]; then
+if [ "$enames" -ne 12 ]; then
 	bad 'per-extension counts' \
-	    "EXTSN names $enames extensions, not the 11 derx decodes:" \
+	    "EXTSN names $enames extensions, not the 12 derx decodes:" \
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
@@ -1767,6 +1782,11 @@ $sn: $x fixture agreements, expected exactly $e"
 	# 7 of the 148, so a thirtieth of the store is a little under half the
 	# measured rate.
 	certificatePolicies)                            amin=$((ncert / 30)) ;;
+	# 1 of the 148, Entrust's 2006 root. PLAN.md said nothing in the trust
+	# store carried this extension, which was wrong, and the floor is 0
+	# because a store this file accepts at 100 certificates cannot be
+	# asked to keep that one.
+	privateKeyUsagePeriod)                          amin=0 ;;
 	esac
 	# The declines have no ceiling, because a ceiling is the wrong
 	# instrument: an extra decline is a defect or it is not, and that
@@ -1787,7 +1807,7 @@ done
 if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
-	ok 'per-extension counts: eleven extensions, each above its own floor'
+	ok 'per-extension counts: twelve extensions, each above its own floor'
 fi
 
 # derx answered only where openssl was asked. See answered() above: the six
@@ -2735,9 +2755,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 426 ]; then
+if [ "$_ran" -ne 435 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 426" \
+	    "$_ran assertions above this line, expected 435" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

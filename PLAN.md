@@ -908,18 +908,28 @@ pass did not reach.
       field, which makes the inhibit-only fixture read
       `Inhibit Policy Mapping:2` as `Require Explicit Policy:2`, and that
       fixture is the only one of the three that sees it.
-      remains: two, and the claim that all four have a single-line openssl
-      rendering was only true of three. Measured. `nameConstraints` prints
-      `Permitted:` and then one line per subtree, so it needs the multi-line
-      form the three extensions above want.
-      `privateKeyUsagePeriod` has no fixture route at all: `openssl req
-      -addext privateKeyUsagePeriod=...` refuses the argument, so there is
-      nothing to generate one with and nothing in the trust store carries
-      one. That one is blocked on a way to build the bytes, which means
-      `handcert` or an `asn1parse -genstr` template rather than the generator.
-      why: what is left is one extension needing a format change and one
-      needing a way to build the bytes, so neither is the afternoon this item
-      described when it had four names on it.
+      landed: `privateKeyUsagePeriod`, which this item had as blocked on
+      having no way to build the bytes. Two things in that note were wrong.
+      `openssl req -addext privateKeyUsagePeriod=...` does refuse the
+      argument, but `-addext 2.5.29.16=DER:30:22:80:0F:...` hands openssl the
+      content octets, and `openssl x509 -ext privateKeyUsagePeriod` names the
+      extension afterwards, so the oracle is the same one the other eleven
+      use and no `handcert` template was needed. And the trust store does
+      carry one: `Entrust_Root_Certification_Authority`, which `derx` had
+      been printing as `?`. Three fixtures, both fields each alone and
+      together, and openssl keeps all three shapes on one line. Both fields
+      are IMPLICIT GeneralizedTimes; dropping the tag test on them is caught
+      by the notAfter-only fixture and by nothing else.
+      remains: `nameConstraints`, which prints `Permitted:` and then one line
+      per subtree, so it needs the multi-line form, which now exists. What it
+      actually needs is a name renderer: openssl writes a subtree's
+      directoryName in the `C = GB, O = ...` form, which is the third name
+      format in this program's way and the same thing blocking the two items
+      above.
+      why: a BLOCKED entry is a claim with a shelf life. This one was written
+      from the behaviour of one openssl argument and generalised to "there is
+      nothing to generate one with", and it also asserted something about the
+      trust store that a single loop would have checked.
 
 ### Milestone 3: beyond the certificate
 

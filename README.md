@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,480 DER elements** compare identically, of which 9,484 come
+Currently **15,615 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -247,7 +247,7 @@ ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
-ok    cert extension values: 498 compared, 0 disagreed with openssl
+ok    cert extension values: 499 compared, 0 disagreed with openssl
       basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 22
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
@@ -259,8 +259,9 @@ ok    cert extension values: 498 compared, 0 disagreed with openssl
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 1
       crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
       certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
-ok    per-extension counts: eleven extensions, each above its own floor
-ok    every extension value derx prints has an oracle (11 of 11 extensions answered)
+      privateKeyUsagePeriod    trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 3
+ok    per-extension counts: twelve extensions, each above its own floor
+ok    every extension value derx prints has an oracle (12 of 12 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -311,11 +312,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2967 logged, each matching exactly one of 69 formats
 ok    refusals: 67 of 69 reached, the rest the written-down set
-ok    assertions: 426 above this line, the number this file expects
-ok    elements: 5996 from the fixtures, 9484 from the trust store
+ok    assertions: 435 above this line, the number this file expects
+ok    elements: 6131 from the fixtures, 9484 from the trust store
 
-428 passed, 0 failed, 0 skipped
-15480 DER elements compared against openssl asn1parse
+437 passed, 0 failed, 0 skipped
+15615 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -435,12 +436,13 @@ Every expected value comes from it, so without it the suite would be comparing
 - From a certificate: version, serial, signature algorithm, issuer and subject
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
-- Eleven extensions decoded: basic constraints, key usage, extended key
+- Twelve extensions decoded: basic constraints, key usage, extended key
   usage, subject key identifier, authority key identifier (keyid-only form),
   subject alternative name (DNS, IP, email, URI), inhibit any policy, policy
   constraints, authority information access, CRL distribution points
-  (a fullName of renderable GeneralNames, with the reason flags), and
-  certificate policies (the CPS and userNotice qualifiers). Every other extension's name
+  (a fullName of renderable GeneralNames, with the reason flags),
+  certificate policies (the CPS and userNotice qualifiers), and private key
+  usage period. Every other extension's name
   and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
@@ -549,9 +551,9 @@ This is the half of the document that matters.
   disagreements for that reason, and each decline has to fall into one of the
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
-- The other extensions are names only. Name constraints, private key usage
-  period, Netscape cert type: the extension's name and critical flag are
-  printed and compared, and the value prints as `?`.
+- The other extensions are names only. Name constraints, Netscape cert type,
+  and anything else: the extension's name and critical flag are printed and
+  compared, and the value prints as `?`.
   `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
   openssl renders both on a single line and the format therefore holds them.
   `authorityInfoAccess` has come off it too, and it is the first value that
@@ -592,6 +594,24 @@ This is the half of the document that matters.
   openssl actually writes is `Explicit Text: ` and then the end of the line.
   `derx` stops at the same octet, because the format is openssl's and not
   ours. Printing the whole string instead fails two assertions.
+
+  `privateKeyUsagePeriod` is off the names-only list too, and it is there
+  because a BLOCKED note went stale. PLAN.md had it as having no fixture route
+  at all: `openssl req -addext privateKeyUsagePeriod=...` refuses the
+  argument, which is true, and nothing in the trust store was thought to carry
+  one, which was not. `-addext 2.5.29.16=DER:30:22:80:0F:...` hands openssl
+  the content octets and `openssl x509 -ext privateKeyUsagePeriod` then names
+  the extension, so the oracle is the ordinary one and three fixtures cover
+  both fields, each alone and together. And `Entrust_Root_Certification_Authority`
+  in `/etc/ssl/certs` carries one, which `derx` had been printing as `?`.
+
+  Both fields are IMPLICIT GeneralizedTimes, so the context tag replaces the
+  universal one (X.690 8.14.4) and `print_time()` is handed the tag the base
+  type would have had, which is what keeps its length rule on them. Dropping
+  the tag test on the fields is caught by the notAfter-only fixture and by
+  nothing else, which is the same thing the `policyConstraints` fixtures
+  found: a missing optional field is where a decoder reads the next element as
+  the one it expected.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so
