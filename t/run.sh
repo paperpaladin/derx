@@ -390,6 +390,14 @@ gen ext-pc-inh     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=pcinh' \
 	-addext 'policyConstraints=inhibitPolicyMapping:2'
 gen ext-pc-both    -newkey rsa:2048 -sha256 -days 365 -subj '/CN=pcboth' \
 	-addext 'policyConstraints=requireExplicitPolicy:3,inhibitPolicyMapping:1'
+# authorityInfoAccess, the first extension whose value needs more than one
+# line. Six access descriptions: the four methods openssl names, one method
+# OID it does not, and three GeneralName kinds, because the method name and
+# the location are decoded by different code and a fixture of six URIs would
+# exercise one of them. Exactly one of the 148 certificates in the trust store
+# carries an AIA at all, so this fixture is most of its coverage.
+gen ext-aia        -newkey rsa:2048 -sha256 -days 365 -subj '/CN=aia' \
+	-addext 'authorityInfoAccess=OCSP;URI:http://ocsp.example/,caIssuers;URI:http://ca.example/x.crt,caRepository;URI:http://rep.example/,1.3.6.1.5.5.7.48.3;URI:http://ts.example/,1.3.6.1.4.1.99999.1;email:a@b.c,caIssuers;DNS:ca.example'
 # RSASSA-PSS, the one signature algorithm whose parameters carry information.
 # derx prints sigalg=rsassaPss and nothing about the hash, the MGF, the salt
 # length or the trailer field, which openssl's -text spells out on four lines
@@ -576,7 +584,13 @@ certfields() { # certfields NAME FILE
 	if [ "$_cs" -ne 0 ]; then
 		bad "$_n" "derx cert exited $_cs" "$(cat "$T/d.err")"; return
 	fi
-	grep -v '^ext=' "$T/d.all" > "$T/d.out"
+	# Both ext forms, because the multi-line one puts its value on `ext+=`
+	# lines below the `ext=` line and this filter is what separates the nine
+	# field lines from the extensions. A filter that only knew `ext=` leaked
+	# two continuation lines into the field comparison the moment the first
+	# multi-line decoder landed: measured, this assertion and the trust-store
+	# loop below both failed on ACCVRAIZ1 with the ext+= lines in the diff.
+	grep -vE '^ext\+?=' "$T/d.all" > "$T/d.out"
 	oracle_fields "$_f" > "$T/o.out"
 	# Nine, every time. Fewer means a sed above stopped matching and the
 	# comparison silently shrank to the fields that still worked.
@@ -597,10 +611,22 @@ certfields() { # certfields NAME FILE
 	ok "$_n"
 }
 
-# One extension's value, as openssl renders it on its own, normalised into
-# derx's one-line form. Status 1 means the certificate does not carry it, 2
-# means openssl needed more than one line for the value and this format
-# cannot represent it.
+# One extension's whole block, as openssl renders it, in the form derx prints
+# it. Status 1 means the certificate does not carry it; status 0 means openssl
+# rendered it and the expected block is on stdout.
+#
+# Two forms, because derx has two. openssl on one line gives
+# `ext=NAME:critical|-:VALUE` with the leading blanks stripped off the value,
+# as before. openssl on several gives an `ext=` line with an empty value field
+# and one `ext+=` line per line openssl printed after the name, each carried
+# verbatim, indentation and trailing blanks included. Nothing is normalised
+# below line 1, so the comparison is a diff.
+#
+# There used to be a status 2 here, for "openssl needed more than one line and
+# the one-line format cannot hold it", and every extension of that shape was
+# excused from comparison by the status alone. The ext+= form holds them, so
+# the status is gone: a decline is now a decline, judged by named_decline like
+# any other.
 oracle_ext() { # oracle_ext FILE SHORTNAME
 	openssl x509 -in "$1" -inform DER -noout -ext "$2" 2>/dev/null > "$T/e.txt"
 	[ -s "$T/e.txt" ] || return 1
@@ -608,27 +634,42 @@ oracle_ext() { # oracle_ext FILE SHORTNAME
 	# oracle for, whether or not the value fits on one line. The name is
 	# openssl's own first line, which is also the name derx prints.
 	sed -n '1{s/: critical$//;s/: *$//;p;}' "$T/e.txt" >> "$T/ora.names"
-	[ "$(wc -l < "$T/e.txt")" -eq 2 ] || return 2
-	awk 'NR == 1 { c = "-"; s = $0
+	awk -v nl="$(wc -l < "$T/e.txt")" '
+	     NR == 1 { c = "-"; s = $0
 		       if (sub(/: critical$/, "", s)) c = "critical"
 		       else sub(/: *$/, "", s)
-		       n = s }
-	     NR == 2 { v = $0; sub(/^ */, "", v); printf "%s:%s:%s\n", n, c, v }' \
-		"$T/e.txt"
+		       h = "ext=" s ":" c ":"
+		       if (nl != 2) print h
+		       next }
+	     NR == 2 && nl == 2 { v = $0; sub(/^ */, "", v); print h v; next }
+	     { print "ext+=" $0 }' "$T/e.txt"
 	return 0
+}
+
+# derx's block for one extension: its `ext=` line and every `ext+=` line under
+# it. index() rather than a regex, because an extension name is openssl's text
+# and "X509v3 Any Policy" is a pattern as well as a string.
+derx_ext() { # derx_ext FILE NAME
+	awk -v n="ext=$2:" 'index($0, n) == 1 { p = 1; print; next }
+	     p && index($0, "ext+=") == 1 { print; next }
+	     p { exit }' "$1"
 }
 
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
        authorityKeyIdentifier subjectAltName inhibitAnyPolicy
-       policyConstraints'
+       policyConstraints authorityInfoAccess'
 
-# Whether a decline is one anything here has named. oracle_ext returned 0 for
-# these, which means openssl rendered the whole value on one line, so the
-# `ext=` format can hold it and a "?" is derx having no decoder for something
-# it claims to decode. Exactly one such gap is named in the repository: a
-# subjectAltName carrying a directoryName, which PLAN.md's milestone 2 has as
-# an item and the README as a gap. It is recognised by what openssl printed,
-# not by how many of them arrive.
+# Whether a decline is one anything here has named. openssl rendered the value
+# and the `ext=` form can hold it, in one line or several, so a "?" is derx
+# having no decoder for something it claims to decode. One gap is named in the
+# repository and it reaches two extensions: openssl writes a directoryName as
+# /C=FR/O=Dhimyotis/CN=Certigna, slash-separated with the attributes in
+# encoding order, which is not the RFC 2253 form derx prints for an issuer or
+# a subject, and derx has no second name renderer. It blocks one
+# subjectAltName and all five of the full authority key identifiers in the
+# trust store. It is recognised by what openssl printed, not by how many of
+# them arrive, and not by the extension alone: a DirName turning up in a third
+# extension is a disagreement until somebody looks at it.
 #
 # The declines used to be judged by a ceiling instead, and a ceiling is slack a
 # defect can sit in: authorityKeyIdentifier's was $ncert/10, 14 here, against 5
@@ -655,9 +696,10 @@ answered() { # answered FILE -- the extensions derx printed a value for
 : > "$T/ans.names"
 : > "$T/ora.names"
 
-named_decline() { # named_decline SHORTNAME ORACLE_VALUE
+named_decline() { # named_decline SHORTNAME ORACLE_BLOCK
 	case $1 in
-	subjectAltName) case $2 in *DirName:*) return 0 ;; esac ;;
+	subjectAltName|authorityKeyIdentifier)
+		case $2 in *DirName:*) return 0 ;; esac ;;
 	esac
 	return 1
 }
@@ -673,7 +715,7 @@ named_decline() { # named_decline SHORTNAME ORACLE_VALUE
 # generated and hand-built fixtures are inputs this file builds, so their
 # counts are fixed and asserted as equalities. The trust store is not ours,
 # so each extension gets a floor that scales with $ncert.
-for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dc_$_sn=0 dn_$_sn=0"; done
+for _sn in $EXTSN; do eval "fx_$_sn=0 ag_$_sn=0 dn_$_sn=0"; done
 
 # certexts NAME FILE -- every supported extension the file carries must match
 # openssl exactly. Used on the generated fixtures, where declining to decode
@@ -685,10 +727,10 @@ certexts() {
 	answered "$T/d.all"
 	for _sn in $EXTSN; do
 		_o=$(oracle_ext "$_f" "$_sn") || continue
-		_name=${_o%%:*}
-		_d=$(grep "^ext=$_name:" "$T/d.all")
-		if [ "ext=$_o" != "$_d" ]; then
-			bad "$_n" "$_sn:" "  oracle: ext=$_o" "  derx:   $_d"
+		_name=${_o#ext=}; _name=${_name%%:*}
+		_d=$(derx_ext "$T/d.all" "$_name")
+		if [ "$_o" != "$_d" ]; then
+			bad "$_n" "$_sn:" "  oracle: $_o" "  derx:   $_d"
 			return
 		fi
 		eval "fx_$_sn=\$((fx_$_sn + 1))"
@@ -704,7 +746,7 @@ certexts() {
 for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
-         ext-pc-req ext-pc-inh ext-pc-both pss; do
+         ext-pc-req ext-pc-inh ext-pc-both ext-aia pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1422,7 +1464,7 @@ if [ "$ncert" -ge 100 ]; then
 	for f in "$T"/corpus/*.der; do
 		"$D" cert "$f" > "$T/d.all" 2>>"$ERRLOG" || { fbad=$((fbad + 1))
 			[ -n "$ffirst" ] || ffirst="$f (derx cert failed)"; continue; }
-		grep -v '^ext=' "$T/d.all" > "$T/d.out"
+		grep -vE '^ext\+?=' "$T/d.all" > "$T/d.out"
 		oracle_fields "$f" > "$T/o.out"
 		sed -E -n 's/^ext=([^:]*:(critical|-)):.*/ext=\1/p' "$T/d.all" > "$T/d.ext"
 		oracle_extnames "$T/txt" > "$T/o.ext"
@@ -1448,71 +1490,53 @@ if [ "$ncert" -ge 100 ]; then
 	fi
 
 	# Extension values across the corpus. Here, unlike the fixtures,
-	# declining is allowed -- 5 of these certificates have an authority key
-	# identifier carrying an issuer name and serial, which openssl prints
-	# on three lines and this one-line format cannot hold, and one has a
-	# DirName in its subjectAltName. So both numbers are asserted: the
-	# agreements have to be in the hundreds and the declines in single
-	# figures, because a derx that answered "?" to everything would
-	# otherwise pass this group while failing nothing.
+	# declining is allowed: one certificate has a DirName in its
+	# subjectAltName and five have an authority key identifier carrying an
+	# issuer name and serial, which openssl renders with a DirName too, and
+	# derx has no renderer for openssl's slash-separated form. So both
+	# numbers are asserted, because a derx that answered "?" to everything
+	# would otherwise pass this group while failing nothing.
+	#
+	# The declines used to include a class that was structural: openssl
+	# needed more than one line and derx's format had nowhere to put it,
+	# which excused the extension without anybody having decided to. The
+	# ext+= form removes that excuse, so every decline here is now a gap
+	# this repository names.
 	eagree=0; edecline=0; ewrong=0; efirst=''
 	for f in "$T"/corpus/*.der; do
 		"$D" cert "$f" > "$T/d.all" 2>>"$ERRLOG" || continue
 		answered "$T/d.all"
 		for sn in $EXTSN; do
-			o=$(oracle_ext "$f" "$sn"); st=$?
-			[ "$st" -eq 1 ] && continue
-			if [ "$st" -eq 2 ]; then
-				# openssl needed several lines; derx must have
-				# declined rather than invented a one-liner.
-				# That sentence used to describe a check that
-				# was not here: edecline was incremented
-				# unconditionally and derx's answer never read,
-				# so a derx that invented a value for exactly
-				# these extensions would have been counted as
-				# having declined. The name comes from
-				# openssl's own first line in $T/e.txt, which
-				# oracle_ext has already written -- the old
-				# $n2 took the first ext line of derx's output
-				# regardless of which extension it belonged
-				# to, and was then never used at all.
-				n2=$(sed -n '1{s/: critical$//;s/: *$//;p;}' "$T/e.txt")
-				d2=$(grep "^ext=$n2:" "$T/d.all")
-				case $d2 in
-				''|*:'?') edecline=$((edecline + 1))
-				   eval "dc_$sn=\$((dc_$sn + 1))" ;;
-				*) ewrong=$((ewrong + 1))
-				   [ -n "$efirst" ] || efirst="$f $n2: openssl needed several lines, derx answered [$d2]" ;;
-				esac
-				continue
-			fi
-			name=${o%%:*}
-			d=$(grep "^ext=$name:" "$T/d.all")
+			o=$(oracle_ext "$f" "$sn") || continue
+			name=${o#ext=}; name=${name%%:*}
+			d=$(derx_ext "$T/d.all" "$name")
 			# Only one comparison here: the second arm used to be
 			# `[ "$d" = "ext=$name:${o#*:}" ]`, which rebuilds the
-			# very string the first arm already tested -- $o is
-			# "$name:$rest", so "ext=$o" and "ext=$name:${o#*:}"
-			# are the same characters. It could never be reached.
-			if [ "ext=$o" = "$d" ]; then
+			# very string the first arm already tested, so it could
+			# never be reached.
+			if [ "$o" = "$d" ]; then
 				eagree=$((eagree + 1))
 				eval "ag_$sn=\$((ag_$sn + 1))"
 			else
 				case $d in
 				*:'?')
 				   # Classified rather than counted: openssl
-				   # rendered this value on one line, so see
-				   # named_decline above for which declines
-				   # anything here has named.
-				   ov=${o#*:}; ov=${ov#*:}
-				   if named_decline "$sn" "$ov"; then
+				   # rendered this value, so see named_decline
+				   # above for which declines anything here has
+				   # named. The whole block goes in, not just
+				   # its first line, because the text that
+				   # names the gap can be on any line of it:
+				   # the DirName of a full authority key
+				   # identifier is on the third.
+				   if named_decline "$sn" "$o"; then
 					edecline=$((edecline + 1))
 					eval "dn_$sn=\$((dn_$sn + 1))"
 				   else
 					ewrong=$((ewrong + 1))
-					[ -n "$efirst" ] || efirst="$f $sn: derx answered ? where openssl printed the value on one line: [ext=$o]"
+					[ -n "$efirst" ] || efirst="$f $sn: derx answered ? where openssl printed a value: [$o]"
 				   fi ;;
 				*) ewrong=$((ewrong + 1))
-				   [ -n "$efirst" ] || efirst="$f $sn: oracle [ext=$o] derx [$d]" ;;
+				   [ -n "$efirst" ] || efirst="$f $sn: oracle [$o] derx [$d]" ;;
 				esac
 			fi
 		done
@@ -1534,7 +1558,7 @@ if [ "$ncert" -ge 100 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# The same six extensions, counted one at a time.
+# The same nine extensions, counted one at a time.
 #
 # What this replaces was a floor of two agreements per certificate and a
 # ceiling of twenty declines over the whole group. Both held, and neither
@@ -1547,16 +1571,22 @@ fi
 # nothing about that and could not have.
 #
 # Measured over the 148 certificates in /etc/ssl/certs on this machine and the
-# 22 fixtures that carry a supported extension. The store's own size moves, so
-# the agreement figures move with it:
+# 27 fixtures that carry a supported extension. The store's own size moves, so
+# the agreement figures move with it. The fixture column is the one this file
+# asserts as an equality below, and it was stale here by five while the
+# equalities were right, so it is now copied from a run rather than kept by
+# hand:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            148        0     1.000  ncert*4/5        16
+#   basicConstraints            148        0     1.000  ncert*4/5        22
 #   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        16
-#   authorityKeyIdentifier       29        5     0.196  ncert/10         16
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        22
+#   authorityKeyIdentifier       29        5     0.196  ncert/10         22
 #   subjectAltName                2        1     0.014  1                 1
+#   inhibitAnyPolicy              0        0     0.000  0                 1
+#   policyConstraints             0        0     0.000  0                 3
+#   authorityInfoAccess           1        0     0.007  0                 1
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
@@ -1568,9 +1598,15 @@ fi
 # The declines have no ceiling. They had one, and it was slack: 14 permitted
 # against 5 measured for authorityKeyIdentifier, so nine real declines could
 # arrive and fail nothing, with the agreement floor of 14 still clear at 20 of
-# the 29. Each decline is now either excused by openssl needing more than one
-# line for the value or matched by a gap this repository names, and any other
-# decline is a disagreement. Which it is depends on the item, not on a count.
+# the 29. Each decline now has to match a gap this repository names, and any
+# other decline is a disagreement. Which it is depends on the item, not on a
+# count.
+#
+# authorityInfoAccess is floored at 0 for the same reason extendedKeyUsage is,
+# and for once the number is 1 rather than 0: exactly one of the 148
+# certificates carries one. A floor of 1 on a store this file accepts at 100
+# certificates would be a floor resting on that single certificate staying in
+# it.
 #
 # subjectAltName's floor is 1, the honest minimum: below 1 the extension is
 # not exercised by this group at all. Its 2 agreements are the whole of its
@@ -1587,17 +1623,18 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=21
+fxexp_basicConstraints=22
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=21
-fxexp_authorityKeyIdentifier=21
+fxexp_subjectKeyIdentifier=22
+fxexp_authorityKeyIdentifier=22
 fxexp_subjectAltName=1
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
+fxexp_authorityInfoAccess=1
 
 ebad=''
-# Six, counted, not assumed. A per-extension check that iterates $EXTSN cannot
+# Nine, counted, not assumed. A per-extension check that iterates $EXTSN cannot
 # see a name deleted from $EXTSN: the row disappears along with its floor.
 # Deleting keyUsage from the list was tried, and this group reported "330
 # agree, 6 declined" and passed, because the old aggregate floor was two
@@ -1607,14 +1644,13 @@ ebad=''
 # running. This line does.
 # shellcheck disable=SC2086
 enames=$(set -- $EXTSN; echo $#)
-if [ "$enames" -ne 8 ]; then
+if [ "$enames" -ne 9 ]; then
 	bad 'per-extension counts' \
-	    "EXTSN names $enames extensions, not the 8 derx decodes:" \
+	    "EXTSN names $enames extensions, not the 9 derx decodes:" \
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
-	eval "a=\$ag_$sn; dc=\$dc_$sn; dn=\$dn_$sn; x=\$fx_$sn; e=\$fxexp_$sn"
-	d=$((dc + dn))
+	eval "a=\$ag_$sn; d=\$dn_$sn; x=\$fx_$sn; e=\$fxexp_$sn"
 	# The fixture equality is checked either way; the trust-store floors
 	# only when the trust-store group ran at all. Without this, an absent
 	# /etc/ssl/certs would report six floor failures underneath the one
@@ -1634,20 +1670,19 @@ $sn: $x fixture agreements, expected exactly $e"
 	# inhibitAnyPolicy. A floor of 1 would be a floor that has never
 	# been met, and the fixture equality below is what covers both.
 	extendedKeyUsage|inhibitAnyPolicy|policyConstraints) amin=0 ;;
+	authorityInfoAccess)                            amin=0 ;;
 	esac
-	# The declines are split by which thing excused them, and neither
-	# column has a ceiling, because a ceiling is the wrong instrument: an
-	# extra decline is a defect or it is not, and that depends on what the
-	# item is rather than on how many arrived. `multi` is openssl needing
-	# more than one line for the value, which is the oracle's own doing and
-	# needs nothing from derx; `named` is a gap named in this repository and
-	# recognised by what openssl printed. Any other decline was already
-	# counted as a disagreement by the loop above, so the four extensions
-	# with no multi-line form need no ceiling of zero to pin them.
-	printf '      %-24s trust store: %3d agree (floor %d), %d declined: %d multi-line, %d named  fixtures: %d\n' \
-	    "$sn" "$a" "$amin" "$d" "$dc" "$dn" "$x"
-	[ "$d" -eq $((dc + dn)) ] || ebad="$ebad
-$sn: $d declines, of which $dc multi-line and $dn named: the classes do not account for them"
+	# The declines have no ceiling, because a ceiling is the wrong
+	# instrument: an extra decline is a defect or it is not, and that
+	# depends on what the item is rather than on how many arrived. There
+	# used to be two classes and the larger of the two was openssl needing
+	# more than one line for the value, which excused the extension without
+	# anybody deciding to. That class is gone with the arrival of the ext+=
+	# form, so every decline counted here is a gap this repository names,
+	# recognised by what openssl printed. Any other decline was counted as
+	# a disagreement by the loop above.
+	printf '      %-24s trust store: %3d agree (floor %d), %d declined, all named  fixtures: %d\n' \
+	    "$sn" "$a" "$amin" "$d" "$x"
 	[ "$a" -ge "$amin" ] || ebad="$ebad
 $sn: $a agreements over $ncert certificates, floor $amin"
 	[ "$x" -eq "$e" ] || ebad="$ebad
@@ -1656,7 +1691,7 @@ done
 if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
-	ok 'per-extension counts: eight extensions, each above its own floor'
+	ok 'per-extension counts: nine extensions, each above its own floor'
 fi
 
 # derx answered only where openssl was asked. See answered() above: the six
@@ -2027,7 +2062,12 @@ certsweep() { # certsweep NAME DIR MINCOMPARED MINEXTLINES [EXACTCMP EXACTREF]
 			continue
 		fi
 		_cmp=$((_cmp + 1))
-		grep -v '^ext=' "$T/cs.d" > "$T/cs.d9"
+		# ext+= as well, for the reason certfields says. No input this
+		# sweep corrupts carries a multi-line extension, so unlike the
+		# other two filters this one is not exercised by anything here;
+		# it is moved because leaving it narrow would make the first
+		# sweep over such a certificate wrong rather than red.
+		grep -vE '^ext\+?=' "$T/cs.d" > "$T/cs.d9"
 		# And the extension names, which this sweep threw away: it
 		# compared the nine field lines and dropped every ext= line,
 		# over all 1,648 of its inputs, while certfields and the
@@ -2588,9 +2628,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 402 ]; then
+if [ "$_ran" -ne 410 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 402" \
+	    "$_ran assertions above this line, expected 410" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

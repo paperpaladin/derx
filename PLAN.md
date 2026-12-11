@@ -22,7 +22,23 @@ format of our own. Where the two differ, `derx` is wrong by definition.
 
 `derx cert` prints nine `key=value` lines, version, serial, sigalg, issuer,
 notBefore, notAfter, subject, keyalg, keybits, and then one `ext=` line per
-certificate extension. Five of the nine use the spellings
+certificate extension.
+
+An `ext=` line is `ext=NAME:critical|-:VALUE`, where VALUE is what openssl
+renders with its leading blanks stripped. Where openssl renders the value on
+more than one line, the value field is empty and one `ext+=` line follows per
+line openssl printed after the name, carrying openssl's own text with
+openssl's own indentation and trailing blanks:
+
+```
+ext=Authority Information Access:-:
+ext+=    OCSP - URI:http://ocsp.accv.es
+```
+
+Verbatim, so the comparison stays a diff: the oracle side strips the `ext+=`
+and nothing is normalised. An empty value field is unambiguous because a
+multi-line value always has at least one `ext+=` line under it, and `?` in the
+value field still means `derx` has no decoder for that extension. Five of the nine use the spellings
 `openssl x509 -noout -serial -issuer -subject -startdate -enddate` already
 prints, so those lines are comparable without normalisation. Names follow
 RFC 2253, as `openssl x509 -nameopt RFC2253` renders it.
@@ -798,15 +814,39 @@ pass did not reach.
 
 - [ ] CRL distribution points, authority information access and certificate
       policies.
+      landed: the multi-line `ext=` form, and `authorityInfoAccess` as its
+      first user. The format is written down in the Contract above and in the
+      README: an empty value field and one `ext+=` line per line openssl
+      printed, verbatim. Three places in the harness read extension lines and
+      the filter separating the nine field lines from them knew only `ext=`, so
+      with the first multi-line decoder in place and the old filter, `cert
+      fields` over the trust store failed on ACCVRAIZ1 with the two leaked
+      lines in the diff. The backwards guard caught the new decoder before any
+      oracle was pointed at it, which is what it was built for. A planted
+      two-space indent in place of openssl's four fails three assertions.
+      The harness also lost a decline class: an extension openssl rendered on
+      several lines used to be excused from comparison by that alone, and now
+      every decline has to match a gap this repository names.
+      remains: the other two, both of which the format now holds.
+      `crlDistributionPoints` is 12 of the 148 certificates here and every one
+      of them is the same shape, a fullName of URIs, with a blank line between
+      distribution points. `certificatePolicies` is 7, and its nesting goes
+      three deep (`Policy:`, then `CPS:` or `User Notice:`, then
+      `Explicit Text:`) with a trailing blank on at least one of those lines.
       why: these three are the ones actually present in the corpus with `?` as
-      their value: 13, 1 and 7 occurrences. openssl prints them on several
-      lines, so this needs the `ext=` format to grow a multi-line form, which
-      is a change to the output contract and therefore wants its own commit.
+      their value. The format change came first because it is a change to the
+      output contract and moves every extension assertion.
 - [ ] The full authority key identifier, with `authorityCertIssuer` and
       `authorityCertSerialNumber`.
       why: 5 of the 148 certificates here carry one and `derx` declines all
-      five. It also needs the GeneralName renderer that subject alternative
-      name already has, so it is cheap once the multi-line form exists.
+      five. This item used to say it was cheap once the multi-line form
+      existed, and that is wrong. Measured, with the form in place: all five
+      render as `keyid:`, then `DirName:/C=FR/O=Dhimyotis/CN=Certigna`, then
+      `serial:`, so every one of them needs the slash-separated oneline name
+      renderer that the item below describes and nothing here has. There is no
+      shape without it to land first: `openssl req -addext
+      authorityKeyIdentifier=keyid,issuer` puts the issuer in as a DirName too.
+      So this item is blocked behind the next one, not behind the format.
 - [ ] The remaining five GeneralName kinds, starting with `directoryName`.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.

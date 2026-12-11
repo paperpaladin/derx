@@ -349,6 +349,13 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
 	{ "2.5.29.54", "X509v3 Inhibit Any Policy",           NULL },
 	{ "1.3.6.1.5.5.7.1.1", "Authority Information Access", NULL },
 
+	/* access methods, used by the authorityInfoAccess decoder */
+	{ "1.3.6.1.5.5.7.48.1", "OCSP",             NULL },
+	{ "1.3.6.1.5.5.7.48.2", "CA Issuers",       NULL },
+	{ "1.3.6.1.5.5.7.48.3", "AD Time Stamping", NULL },
+	{ "1.3.6.1.5.5.7.48.4", "ad dvcs",          NULL },
+	{ "1.3.6.1.5.5.7.48.5", "CA Repository",    NULL },
+
 	/* extended key usage purposes, used by `derx cert` */
 	{ "1.3.6.1.5.5.7.3.1", "TLS Web Server Authentication", NULL },
 	{ "1.3.6.1.5.5.7.3.2", "TLS Web Client Authentication", NULL },
@@ -1130,6 +1137,71 @@ static const char *ku_name[9] = { "Digital Signature", "Non Repudiation",
 	"Key Encipherment", "Data Encipherment", "Key Agreement",
 	"Certificate Sign", "CRL Sign", "Encipher Only", "Decipher Only" };
 
+/*
+ * The continuation line of a multi-line extension value.
+ *
+ * `ext=NAME:critical|-:VALUE` holds a value openssl renders on one line. It
+ * cannot hold the ones openssl spreads over several, and five of the
+ * extensions present in /etc/ssl/certs are that shape: CRL distribution
+ * points, authority information access, certificate policies, name
+ * constraints, and an authority key identifier carrying an issuer name and
+ * serial. So the value field is left empty and one `ext+=` line follows per
+ * line openssl printed after the extension's name, carrying openssl's own
+ * text and openssl's own indentation:
+ *
+ *     ext=Authority Information Access:-:
+ *     ext+=    OCSP - URI:http://ocsp.example/
+ *     ext+=    CA Issuers - URI:http://ca.example/x.crt
+ *
+ * Verbatim, because that is what makes the comparison a diff: the oracle side
+ * strips the prefix off openssl's lines 2 onwards and nothing is normalised.
+ * It is the same rule the `parse` output already follows, where the column
+ * layout and the trailing blanks are openssl's rather than ours.
+ *
+ * An empty value field cannot be confused with the one-line form: a
+ * multi-line value always has at least one `ext+=` line after it, and a
+ * decoder that would print none returns 0 instead, which prints `?`. `?`
+ * still means derx has no decoder for the extension.
+ */
+static void ext_cont(void) { fputs("\next+=", stdout); }
+
+/*
+ * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
+ * Split out of the subjectAltName branch because an authorityInfoAccess holds
+ * one of these too and the kinds derx can render are the same four.
+ *
+ * gn_render() answers whether this is one of them and prints nothing, so a
+ * caller can scan a whole list before printing any of it. directoryName is
+ * the kind that matters: openssl writes it as /C=FR/O=Dhimyotis/CN=Certigna,
+ * slash-separated with the attributes in encoding order, which is not the
+ * RFC 2253 form print_name() produces, and derx has no renderer for it.
+ */
+static int gn_render(const Hdr *h) {
+	if (h->cls != CLS_CONT || h->cons) return 0;
+	switch (h->tag) {
+	case 1: case 2: case 6: return 1;
+	case 7:  return h->len == 4 || h->len == 16;
+	default: return 0;
+	}
+}
+
+static void gn_put(const Hdr *h, const uint8_t *b) {
+	const uint8_t *p = content(h, b);
+	switch (h->tag) {
+	case 1: fputs("email:", stdout); fwrite(p, 1, h->len, stdout); break;
+	case 2: fputs("DNS:", stdout);   fwrite(p, 1, h->len, stdout); break;
+	case 6: fputs("URI:", stdout);   fwrite(p, 1, h->len, stdout); break;
+	default:
+		fputs("IP Address:", stdout);
+		if (h->len == 4)
+			printf("%u.%u.%u.%u", p[0], p[1], p[2], p[3]);
+		else
+			for (int g = 0; g < 8; g++)
+				printf("%s%X", g ? ":" : "",
+				       (p[2 * g] << 8) | p[2 * g + 1]);
+	}
+}
+
 /* Returns 0 if this extension is one derx does not decode, in which case
  * nothing was printed. */
 static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
@@ -1279,36 +1351,60 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		Rd scan = i;
 		while (rd_more(&scan)) {
 			Hdr h = rd_next(&scan, "general name");
-			if (h.cls != CLS_CONT) return 0;
-			if (h.tag == 1 || h.tag == 2 || h.tag == 6) {
-				if (h.cons) return 0;
-			} else if (h.tag == 7) {
-				if (h.cons || (h.len != 4 && h.len != 16)) return 0;
-			} else {
-				return 0;
-			}
+			if (!gn_render(&h)) return 0;
 		}
 		int printed = 0;
 		while (rd_more(&i)) {
 			Hdr h = rd_next(&i, "general name");
-			const uint8_t *p = content(&h, b);
 			if (printed) fputs(", ", stdout);
 			printed = 1;
-			switch (h.tag) {
-			case 1: fputs("email:", stdout); fwrite(p, 1, h.len, stdout); break;
-			case 2: fputs("DNS:", stdout);   fwrite(p, 1, h.len, stdout); break;
-			case 6: fputs("URI:", stdout);   fwrite(p, 1, h.len, stdout); break;
-			default:
-				fputs("IP Address:", stdout);
-				if (h.len == 4)
-					printf("%u.%u.%u.%u", p[0], p[1], p[2], p[3]);
-				else
-					for (int g = 0; g < 8; g++)
-						printf("%s%X", g ? ":" : "",
-						       (p[2 * g] << 8) | p[2 * g + 1]);
-			}
+			gn_put(&h, b);
 		}
-		return 1;
+		return printed;
+	}
+	if (strcmp(dotted, "1.3.6.1.5.5.7.1.1") == 0) {  /* Authority Info Access */
+		/* RFC 5280 4.2.2.1: SEQUENCE OF AccessDescription, each an
+		 * accessMethod OID and an accessLocation GeneralName. openssl
+		 * prints one line per description, indented four, as
+		 * "<method> - <location>", with the method named from the same
+		 * table as everything else and left as digits when it has no
+		 * name. Every certificate carrying one needs more than one
+		 * line, so this is the first user of the ext+= form.
+		 *
+		 * Scanned before anything is printed, for the reason the
+		 * subjectAltName list is: half a list of where to ask about
+		 * revocation is worse than none of it. */
+		Hdr s = rd_next(&v, "authorityInfoAccess");
+		expect(&s, CLS_UNIV, 16, 1, "authorityInfoAccess");
+		rd_end(&v, "authorityInfoAccess");
+		Rd scan = rd_in(&v, &s);
+		while (rd_more(&scan)) {
+			Hdr ad = rd_next(&scan, "accessDescription");
+			expect(&ad, CLS_UNIV, 16, 1, "accessDescription");
+			Rd di = rd_in(&scan, &ad);
+			Hdr m = rd_next(&di, "accessMethod");
+			char mtxt[oid_len(&m, b) + 1];
+			oid_of(&m, b, mtxt);
+			Hdr loc = rd_next(&di, "accessLocation");
+			rd_end(&di, "accessDescription");
+			if (!gn_render(&loc)) return 0;
+		}
+		Rd i = rd_in(&v, &s);
+		int printed = 0;
+		while (rd_more(&i)) {
+			Hdr ad = rd_next(&i, "accessDescription");
+			Rd di = rd_in(&i, &ad);
+			Hdr m = rd_next(&di, "accessMethod");
+			char mtxt[oid_len(&m, b) + 1];
+			const char *md = oid_of(&m, b, mtxt);
+			const char *mln = oid_ln(md);
+			Hdr loc = rd_next(&di, "accessLocation");
+			ext_cont();
+			printf("    %s - ", mln ? mln : md);
+			gn_put(&loc, b);
+			printed = 1;
+		}
+		return printed;
 	}
 	return 0;
 }

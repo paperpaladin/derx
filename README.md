@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,259 DER elements** compare identically, of which 9,484 come
+Currently **15,309 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -70,6 +70,55 @@ the comparison is again a plain diff. The other four, version, signature
 algorithm, key algorithm, key size, have no one-line flag and come out of
 `-text`. Extension values are checked one at a time against
 `openssl x509 -ext NAME`.
+
+### The `ext=` lines, and why there are two shapes of them
+
+`derx cert` prints nine field lines and then one extension per `ext=` line:
+
+```
+ext=X509v3 Basic Constraints:critical:CA:TRUE
+```
+
+the name, the critical flag as `critical` or `-`, and the value as openssl
+renders it with the leading blanks stripped. That holds a value openssl writes
+on one line. It cannot hold the ones openssl spreads over several, and five of
+the extensions in `/etc/ssl/certs` are that shape: CRL distribution points,
+authority information access, certificate policies, name constraints, and an
+authority key identifier carrying an issuer name and serial. For those the
+value field is empty and one `ext+=` line follows per line openssl printed
+after the name:
+
+```
+ext=Authority Information Access:-:
+ext+=    OCSP - URI:http://ocsp.accv.es
+ext+=    CA Issuers - URI:http://www.accv.es/.../raizaccv1.crt
+```
+
+Verbatim, indentation and trailing blanks included, which is the same decision
+as the `parse` output: the oracle side strips `ext+=` off openssl's lines and
+diffs, so there is no normalisation in the middle to be wrong in a way that
+hides a disagreement. A planted two-space indent instead of openssl's four
+fails three assertions.
+
+An empty value field cannot be read as a value of its own, because a
+multi-line value always has at least one `ext+=` line under it and a decoder
+with nothing to print declines instead. `?` in the value field still means
+`derx` has no decoder for that extension.
+
+Changing this moved three things in the harness and two of them were caught
+rather than remembered. The filter separating the nine field lines from the
+extensions read `grep -v '^ext='`, which leaks `ext+=` lines into the field
+comparison: with the first multi-line decoder in place and the old filter,
+`cert fields` for the trust store failed on `ACCVRAIZ1` with the two leaked
+lines in the diff. And the backwards guard described below caught the new
+decoder before any oracle had been pointed at it. The third filter, in the
+corruption sweep, is moved for consistency and is exercised by nothing: no
+input that sweep corrupts carries a multi-line extension.
+
+The harness also lost a decline class to this. An extension openssl rendered
+on several lines used to be excused from comparison by that fact alone, since
+the format had nowhere to put it. Now every decline has to match a gap this
+repository names.
 
 Names are printed per `-nameopt RFC2253`, not openssl's default output.
 Not because it is prettier: RFC 2253 is a published document whose escaping
@@ -185,17 +234,18 @@ ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
-ok    cert extension values: 477 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 18
-      keyUsage                 trust store: 145 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 7
-      extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined: 0 multi-line, 0 named  fixtures: 18
-      authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined: 5 multi-line, 0 named  fixtures: 18
-      subjectAltName           trust store:   2 agree (floor 1), 1 declined: 0 multi-line, 1 named  fixtures: 1
-      inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 1
-      policyConstraints        trust store:   0 agree (floor 0), 0 declined: 0 multi-line, 0 named  fixtures: 3
-ok    per-extension counts: eight extensions, each above its own floor
-ok    every extension value derx prints has an oracle (8 of 8 extensions answered)
+ok    cert extension values: 478 compared, 0 disagreed with openssl
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 22
+      keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
+      extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 22
+      authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined, all named  fixtures: 22
+      subjectAltName           trust store:   2 agree (floor 1), 1 declined, all named  fixtures: 1
+      inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
+      policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
+      authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 1
+ok    per-extension counts: nine extensions, each above its own floor
+ok    every extension value derx prints has an oracle (9 of 9 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -244,13 +294,13 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2963 logged, each matching exactly one of 67 formats
+ok    refusals: 2970 logged, each matching exactly one of 67 formats
 ok    refusals: 65 of 67 reached, the rest the written-down set
-ok    assertions: 381 above this line, the number this file expects
-ok    elements: 5775 from the fixtures, 9484 from the trust store
+ok    assertions: 410 above this line, the number this file expects
+ok    elements: 5825 from the fixtures, 9484 from the trust store
 
-404 passed, 0 failed, 0 skipped
-15259 DER elements compared against openssl asn1parse
+412 passed, 0 failed, 0 skipped
+15309 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -338,17 +388,18 @@ Every expected value comes from it, so without it the suite would be comparing
   compared rather than refused.
 - Values printed for the tags openssl prints values for: BOOLEAN, INTEGER and
   ENUMERATED (sign and magnitude, including the negation of a negative), OBJECT
-  IDENTIFIER (arbitrary-width arcs, named from a 70-entry table or dotted),
+  IDENTIFIER (arbitrary-width arcs, named from a 75-entry table or dotted),
   OCTET STRING (as text when it looks like text, as hex otherwise), and
   UTF8String, NumericString, PrintableString, T61String, IA5String, UTCTime,
   GeneralizedTime and VisibleString as raw bytes.
 - From a certificate: version, serial, signature algorithm, issuer and subject
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
-- Six extensions decoded: basic constraints, key usage, extended key usage,
+- Nine extensions decoded: basic constraints, key usage, extended key usage,
   subject key identifier, authority key identifier (keyid-only form), subject
-  alternative name (DNS, IP, email, URI). Every other extension's name and
-  critical flag is still printed and still checked. Only its value is not
+  alternative name (DNS, IP, email, URI), inhibit any policy, policy
+  constraints, and authority information access. Every other extension's name
+  and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
   prints nothing about: both AlgorithmIdentifiers' parameters, the outer
@@ -430,13 +481,15 @@ This is the half of the document that matters.
   openssl prints `ED25519 Public-Key:` with no bit count, so there is no number
   to agree with, and the suite asserts the absence.
 - Only the keyid-only form of the authority key identifier. Five of the 148
-  certificates here carry one with an issuer name and serial as well, which
-  openssl prints on three labelled lines. The one-line-per-extension format has
-  nowhere to put them, so the value prints as `?`. Those five are five of the
-  six declines the suite counts, and each is excused by openssl's own output
-  rather than by a count: `openssl x509 -ext authorityKeyIdentifier` needs four
-  lines for them, so the suite knows from the oracle that no one-line answer
-  existed.
+  certificates here carry one with an issuer name and serial as well, and the
+  value prints as `?`. The reason used to be the format and is not any more:
+  the `ext+=` form holds four labelled lines perfectly well. What is missing is
+  a renderer for openssl's `DirName:/C=FR/O=Dhimyotis/CN=Certigna`, which is
+  slash-separated with the attributes in encoding order and is not the RFC 2253
+  form `print_name()` produces. All five of those certificates carry one, so
+  the full authority key identifier is blocked behind that renderer rather than
+  behind the output format, which is the opposite of what PLAN.md said before
+  it was measured.
 - Subject alternative name covers four of nine GeneralName kinds,
   dNSName, iPAddress, rfc822Name, uniformResourceIdentifier. A directoryName,
   otherName, x400Address, ediPartyName or registeredID anywhere in the list
@@ -455,11 +508,18 @@ This is the half of the document that matters.
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
 - The other extensions are names only. CRL distribution points,
-  certificate policies, authority information access, name constraints,
+  certificate policies, name constraints,
   private key usage period, Netscape cert type: the extension's name and
   critical flag are printed and compared, and the value prints as `?`.
   `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
   openssl renders both on a single line and the format therefore holds them.
+  `authorityInfoAccess` has come off it too, and it is the first value that
+  needs the multi-line form: a method name and a GeneralName per access
+  description, which openssl writes as `OCSP - URI:...` indented four. One of
+  the 148 certificates carries one, so a generated fixture with six
+  descriptions is most of its coverage: four method OIDs openssl names, one it
+  does not and prints in dotted form, and three GeneralName kinds, because the
+  method and the location go through different code.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so
