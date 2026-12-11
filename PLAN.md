@@ -827,12 +827,25 @@ pass did not reach.
       The harness also lost a decline class: an extension openssl rendered on
       several lines used to be excused from comparison by that alone, and now
       every decline has to match a gap this repository names.
-      remains: the other two, both of which the format now holds.
-      `crlDistributionPoints` is 12 of the 148 certificates here and every one
-      of them is the same shape, a fullName of URIs, with a blank line between
-      distribution points. `certificatePolicies` is 7, and its nesting goes
-      three deep (`Policy:`, then `CPS:` or `User Notice:`, then
-      `Explicit Text:`) with a trailing blank on at least one of those lines.
+      landed: `crlDistributionPoints`, with the reason flags. The 12
+      certificates here are all one shape, a single fullName of URIs, so a
+      generated fixture supplies the rest: two distribution points, the first
+      with two names and all nine reasons. That fixture needs a config file,
+      since the reasons and a second point cannot be written with `-addext`.
+      Two findings from it. openssl's `-ext` output for this extension ends in
+      two newlines where no other extension's does, so a bare `ext+=` line
+      follows every distribution point, and deleting it fails three
+      assertions. And openssl prints a name for reason bit 0, which the ASN.1
+      calls `unused`.
+      Declined: a `cRLIssuer` and a `nameRelativeToCRLIssuer`, both of which
+      openssl renders as `DirName:C = GB, O = Example Issuer`, with spaces
+      around the equals signs. That is a third name format after RFC 2253 and
+      the slash-separated one, measured from a fixture, and nothing in the
+      trust store carries either, so the decline is a path nothing in the
+      suite reaches and the README says so.
+      remains: `certificatePolicies`, 7 of the 148. Its nesting goes three
+      deep (`Policy:`, then `CPS:` or `User Notice:`, then `Explicit Text:`)
+      with a trailing blank on at least one of those lines.
       why: these three are the ones actually present in the corpus with `?` as
       their value. The format change came first because it is a change to the
       output contract and moves every extension assertion.

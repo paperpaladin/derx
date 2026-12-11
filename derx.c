@@ -1137,6 +1137,34 @@ static const char *ku_name[9] = { "Digital Signature", "Non Repudiation",
 	"Key Encipherment", "Data Encipherment", "Key Agreement",
 	"Certificate Sign", "CRL Sign", "Encipher Only", "Decipher Only" };
 
+/* ReasonFlags, RFC 5280 4.2.1.13, spelled as openssl's -ext output spells
+ * them. Bit 0 is named `unused` in the ASN.1 and openssl still prints a name
+ * for it, which a fixture carrying all nine is what established. */
+static const char *reason_name[9] = { "Unused", "Key Compromise",
+	"CA Compromise", "Affiliation Changed", "Superseded",
+	"Cessation Of Operation", "Certificate Hold", "Privilege Withdrawn",
+	"AA Compromise" };
+
+/* The set bits of a BIT STRING, as a comma-separated list of names. The
+ * keyUsage and the CRL distribution point reasons are the same shape: at most
+ * nine named bits, the rest ignored rather than refused, because openssl
+ * ignores them too. Returns nothing printed for a BIT STRING with no bits set,
+ * which openssl renders as an empty list. */
+static void put_bitnames(const Hdr *h, const uint8_t *b, const char *const *name,
+                         const char *what) {
+	if (h->len == 0) die("%s BIT STRING has no unused-bits octet", what);
+	const uint8_t *p = content(h, b);
+	unsigned unused = p[0];
+	if (unused > 7) die("%s declares %u unused bits", what, unused);
+	size_t nbit = (h->len - 1) * 8 - unused;
+	int printed = 0;
+	for (size_t i = 0; i < nbit && i < 9; i++)
+		if (p[1 + i / 8] & (0x80u >> (i % 8))) {
+			printf("%s%s", printed ? ", " : "", name[i]);
+			printed = 1;
+		}
+}
+
 /*
  * The continuation line of a multi-line extension value.
  *
@@ -1238,17 +1266,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		Hdr s = rd_next(&v, "keyUsage");
 		expect(&s, CLS_UNIV, 3, 0, "keyUsage");
 		rd_end(&v, "keyUsage");
-		if (s.len == 0) die("keyUsage BIT STRING has no unused-bits octet");
-		const uint8_t *p = content(&s, b);
-		unsigned unused = p[0];
-		if (unused > 7) die("keyUsage declares %u unused bits", unused);
-		size_t nbit = (s.len - 1) * 8 - unused;
-		int printed = 0;
-		for (size_t i = 0; i < nbit && i < 9; i++)
-			if (p[1 + i / 8] & (0x80u >> (i % 8))) {
-				printf("%s%s", printed ? ", " : "", ku_name[i]);
-				printed = 1;
-			}
+		put_bitnames(&s, b, ku_name, "keyUsage");
 		return 1;
 	}
 	if (strcmp(dotted, "2.5.29.37") == 0) {        /* Extended Key Usage */
@@ -1361,6 +1379,89 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			gn_put(&h, b);
 		}
 		return printed;
+	}
+	if (strcmp(dotted, "2.5.29.31") == 0) {        /* CRL Distribution Points */
+		/* RFC 5280 4.2.1.13: SEQUENCE OF DistributionPoint, each a
+		 * SEQUENCE of three optional fields, [0] distributionPoint,
+		 * [1] reasons and [2] cRLIssuer. The first is itself a CHOICE
+		 * of [0] fullName and [1] nameRelativeToCRLIssuer.
+		 *
+		 * openssl prints `    Full Name:` and then each name indented
+		 * six, `    Reasons:` and the set bits' names indented six,
+		 * and a blank line after every distribution point including
+		 * the last. The blank is reproduced as an `ext+=` line with
+		 * nothing after it, because the format is openssl's: measured,
+		 * `openssl x509 -ext crlDistributionPoints` ends in two
+		 * newlines on all 12 of the certificates here and on both
+		 * generated fixtures, and no other extension's -ext output
+		 * does.
+		 *
+		 * Declined rather than printed: a cRLIssuer and a relative
+		 * name. Both are names and openssl renders them in a third
+		 * form again, `DirName:C = GB, O = Example Issuer` with spaces
+		 * around the equals signs, which is neither the RFC 2253 form
+		 * print_name() produces nor the slash-separated form
+		 * GENERAL_NAME_print uses. Measured from a generated fixture
+		 * rather than guessed; none of the 148 certificates here
+		 * carries either. */
+		Hdr s = rd_next(&v, "crlDistributionPoints");
+		expect(&s, CLS_UNIV, 16, 1, "crlDistributionPoints");
+		rd_end(&v, "crlDistributionPoints");
+		Rd scan = rd_in(&v, &s);
+		int ndp = 0;
+		while (rd_more(&scan)) {
+			Hdr dp = rd_next(&scan, "distributionPoint");
+			expect(&dp, CLS_UNIV, 16, 1, "distributionPoint");
+			Rd di = rd_in(&scan, &dp);
+			if (!rd_more(&di)) return 0;
+			Hdr f = rd_next(&di, "distributionPoint");
+			if (f.cls != CLS_CONT || f.tag != 0 || !f.cons) return 0;
+			Rd ci = rd_in(&di, &f);
+			Hdr ch = rd_next(&ci, "distributionPointName");
+			if (ch.cls != CLS_CONT || ch.tag != 0 || !ch.cons) return 0;
+			rd_end(&ci, "distributionPointName");
+			Rd gi = rd_in(&ci, &ch);
+			if (!rd_more(&gi)) return 0;
+			while (rd_more(&gi)) {
+				Hdr g = rd_next(&gi, "general name");
+				if (!gn_render(&g)) return 0;
+			}
+			if (rd_more(&di)) {
+				Hdr r = rd_next(&di, "reasons");
+				if (r.cls != CLS_CONT || r.tag != 1 || r.cons)
+					return 0;
+			}
+			if (rd_more(&di)) return 0;     /* a cRLIssuer */
+			ndp++;
+		}
+		if (ndp == 0) return 0;
+		Rd i = rd_in(&v, &s);
+		while (rd_more(&i)) {
+			Hdr dp = rd_next(&i, "distributionPoint");
+			Rd di = rd_in(&i, &dp);
+			Hdr f = rd_next(&di, "distributionPoint");
+			Rd ci = rd_in(&di, &f);
+			Hdr ch = rd_next(&ci, "distributionPointName");
+			Rd gi = rd_in(&ci, &ch);
+			ext_cont();
+			fputs("    Full Name:", stdout);
+			while (rd_more(&gi)) {
+				Hdr g = rd_next(&gi, "general name");
+				ext_cont();
+				fputs("      ", stdout);
+				gn_put(&g, b);
+			}
+			if (rd_more(&di)) {
+				Hdr r = rd_next(&di, "reasons");
+				ext_cont();
+				fputs("    Reasons:", stdout);
+				ext_cont();
+				fputs("      ", stdout);
+				put_bitnames(&r, b, reason_name, "reasons");
+			}
+			ext_cont();     /* openssl's blank line after each one */
+		}
+		return 1;
 	}
 	if (strcmp(dotted, "1.3.6.1.5.5.7.1.1") == 0) {  /* Authority Info Access */
 		/* RFC 5280 4.2.2.1: SEQUENCE OF AccessDescription, each an

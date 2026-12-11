@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,309 DER elements** compare identically, of which 9,484 come
+Currently **15,350 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -234,7 +234,7 @@ ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
-ok    cert extension values: 478 compared, 0 disagreed with openssl
+ok    cert extension values: 490 compared, 0 disagreed with openssl
       basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 22
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
@@ -244,8 +244,9 @@ ok    cert extension values: 478 compared, 0 disagreed with openssl
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 1
-ok    per-extension counts: nine extensions, each above its own floor
-ok    every extension value derx prints has an oracle (9 of 9 extensions answered)
+      crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
+ok    per-extension counts: ten extensions, each above its own floor
+ok    every extension value derx prints has an oracle (10 of 10 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -296,11 +297,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2970 logged, each matching exactly one of 67 formats
 ok    refusals: 65 of 67 reached, the rest the written-down set
-ok    assertions: 410 above this line, the number this file expects
-ok    elements: 5825 from the fixtures, 9484 from the trust store
+ok    assertions: 413 above this line, the number this file expects
+ok    elements: 5866 from the fixtures, 9484 from the trust store
 
-412 passed, 0 failed, 0 skipped
-15309 DER elements compared against openssl asn1parse
+415 passed, 0 failed, 0 skipped
+15350 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -395,10 +396,11 @@ Every expected value comes from it, so without it the suite would be comparing
 - From a certificate: version, serial, signature algorithm, issuer and subject
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
-- Nine extensions decoded: basic constraints, key usage, extended key usage,
+- Ten extensions decoded: basic constraints, key usage, extended key usage,
   subject key identifier, authority key identifier (keyid-only form), subject
   alternative name (DNS, IP, email, URI), inhibit any policy, policy
-  constraints, and authority information access. Every other extension's name
+  constraints, authority information access, and CRL distribution points
+  (a fullName of renderable GeneralNames, with the reason flags). Every other extension's name
   and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
@@ -507,10 +509,10 @@ This is the half of the document that matters.
   disagreements for that reason, and each decline has to fall into one of the
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
-- The other extensions are names only. CRL distribution points,
-  certificate policies, name constraints,
-  private key usage period, Netscape cert type: the extension's name and
-  critical flag are printed and compared, and the value prints as `?`.
+- The other extensions are names only. Certificate policies, name
+  constraints, private key usage period, Netscape cert type: the extension's
+  name and critical flag are printed and compared, and the value prints as
+  `?`.
   `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
   openssl renders both on a single line and the format therefore holds them.
   `authorityInfoAccess` has come off it too, and it is the first value that
@@ -520,6 +522,22 @@ This is the half of the document that matters.
   descriptions is most of its coverage: four method OIDs openssl names, one it
   does not and prints in dotted form, and three GeneralName kinds, because the
   method and the location go through different code.
+  `crlDistributionPoints` has come off it as well, and it is 12 of the 148
+  certificates here. All 12 are one shape, a single `Full Name:` of URIs, so
+  the structure comes from a generated fixture instead: two distribution
+  points, the first with two names and all nine reason flags, which is what
+  established that openssl prints a name for reason bit 0 too. Two shapes are
+  declined and both are names in a form `derx` cannot write: a `cRLIssuer` and
+  a `nameRelativeToCRLIssuer`, which openssl renders as
+  `DirName:C = GB, O = Example Issuer`, spaces around the equals signs, a
+  third name format after RFC 2253 and the slash-separated one. Measured from
+  a fixture rather than guessed; nothing in the trust store carries either, so
+  that decline is a path nothing in the suite reaches.
+
+  The blank line is openssl's too. `openssl x509 -ext crlDistributionPoints`
+  ends in two newlines, on all 12 certificates and both generated fixtures,
+  and no other extension's `-ext` output does, so `derx` prints a bare `ext+=`
+  line after every distribution point. Removing it fails three assertions.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so

@@ -390,6 +390,28 @@ gen ext-pc-inh     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=pcinh' \
 	-addext 'policyConstraints=inhibitPolicyMapping:2'
 gen ext-pc-both    -newkey rsa:2048 -sha256 -days 365 -subj '/CN=pcboth' \
 	-addext 'policyConstraints=requireExplicitPolicy:3,inhibitPolicyMapping:1'
+# crlDistributionPoints. 12 of the 148 certificates here carry one and all 12
+# are the same shape, a single fullName of URIs, so the fixture is where the
+# rest of the structure comes from: two distribution points, the first with
+# two names and all nine reason flags, which is what established that openssl
+# prints a name for bit 0 as well. It needs a config file rather than -addext,
+# because the reasons and the second point can only be written as sections.
+cat > "$T/crldp.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+[dn]
+[ext]
+basicConstraints = CA:TRUE
+subjectKeyIdentifier = hash
+crlDistributionPoints = dpa, dpb
+[dpa]
+fullname = URI:http://a.example/1.crl,URI:http://b.example/1.crl
+reasons = unused,keyCompromise,CACompromise,affiliationChanged,superseded,cessationOfOperation,certificateHold,privilegeWithdrawn,AACompromise
+[dpb]
+fullname = URI:http://c.example/2.crl
+CNF
+gen ext-crldp     -newkey rsa:2048 -sha256 -days 365 -subj '/CN=crldp' \
+	-config "$T/crldp.cnf" -extensions ext
 # authorityInfoAccess, the first extension whose value needs more than one
 # line. Six access descriptions: the four methods openssl names, one method
 # OID it does not, and three GeneralName kinds, because the method name and
@@ -657,7 +679,7 @@ derx_ext() { # derx_ext FILE NAME
 
 EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
        authorityKeyIdentifier subjectAltName inhibitAnyPolicy
-       policyConstraints authorityInfoAccess'
+       policyConstraints authorityInfoAccess crlDistributionPoints'
 
 # Whether a decline is one anything here has named. openssl rendered the value
 # and the `ext=` form can hold it, in one line or several, so a "?" is derx
@@ -746,7 +768,7 @@ certexts() {
 for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
-         ext-pc-req ext-pc-inh ext-pc-both ext-aia pss; do
+         ext-pc-req ext-pc-inh ext-pc-both ext-aia ext-crldp pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1558,7 +1580,7 @@ if [ "$ncert" -ge 100 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# The same nine extensions, counted one at a time.
+# The same ten extensions, counted one at a time.
 #
 # What this replaces was a floor of two agreements per certificate and a
 # ceiling of twenty declines over the whole group. Both held, and neither
@@ -1587,6 +1609,7 @@ fi
 #   inhibitAnyPolicy              0        0     0.000  0                 1
 #   policyConstraints             0        0     0.000  0                 3
 #   authorityInfoAccess           1        0     0.007  0                 1
+#   crlDistributionPoints        12        0     0.081  ncert/20          1
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
@@ -1623,15 +1646,16 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=22
+fxexp_basicConstraints=23
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=22
+fxexp_subjectKeyIdentifier=23
 fxexp_authorityKeyIdentifier=22
 fxexp_subjectAltName=1
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=1
+fxexp_crlDistributionPoints=1
 
 ebad=''
 # Nine, counted, not assumed. A per-extension check that iterates $EXTSN cannot
@@ -1644,9 +1668,9 @@ ebad=''
 # running. This line does.
 # shellcheck disable=SC2086
 enames=$(set -- $EXTSN; echo $#)
-if [ "$enames" -ne 9 ]; then
+if [ "$enames" -ne 10 ]; then
 	bad 'per-extension counts' \
-	    "EXTSN names $enames extensions, not the 9 derx decodes:" \
+	    "EXTSN names $enames extensions, not the 10 derx decodes:" \
 	    "a name removed from the list removes its floor with it"
 fi
 for sn in $EXTSN; do
@@ -1671,6 +1695,9 @@ $sn: $x fixture agreements, expected exactly $e"
 	# been met, and the fixture equality below is what covers both.
 	extendedKeyUsage|inhibitAnyPolicy|policyConstraints) amin=0 ;;
 	authorityInfoAccess)                            amin=0 ;;
+	# 12 of the 148 carry one, so a tenth of the store is about half the
+	# measured rate, the same margin authorityKeyIdentifier's floor has.
+	crlDistributionPoints)                          amin=$((ncert / 20)) ;;
 	esac
 	# The declines have no ceiling, because a ceiling is the wrong
 	# instrument: an extra decline is a defect or it is not, and that
@@ -1691,7 +1718,7 @@ done
 if [ -n "$ebad" ]; then
 	bad 'per-extension counts' "$ebad"
 else
-	ok 'per-extension counts: nine extensions, each above its own floor'
+	ok 'per-extension counts: ten extensions, each above its own floor'
 fi
 
 # derx answered only where openssl was asked. See answered() above: the six
@@ -2628,9 +2655,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 410 ]; then
+if [ "$_ran" -ne 413 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 410" \
+	    "$_ran assertions above this line, expected 413" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
