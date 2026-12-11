@@ -388,6 +388,31 @@ input", and without the override a heap overflow would have scored as a
 correct diagnostic. That collision is a defect `inflate` found the hard way in
 this same set of repositories, and the number is copied from there.
 
+`UBSAN_OPTIONS=halt_on_error=1` beside it was copied from the same place, and
+it has now been measured here instead of inherited. A signed left shift past
+the width of `int`, planted with its result discarded so that nothing the
+suite compares changes:
+
+| where it was planted | `UBSAN_OPTIONS` | the suite said |
+|---|---|---|
+| `cmd_parse`, which every input reaches | `exitcode=86` alone | 422 passed, 5 failed |
+| `cmd_parse` | `halt_on_error=1` as well | 168 passed, 324 failed |
+| `cp_walk`, which only a certificatePolicies value reaches | `exitcode=86` alone | **427 passed, 0 failed** |
+
+The last row is the measurement. UBSan printed `left shift of 2 by 31 places
+cannot be represented in type 'int'` on stderr and the whole suite passed,
+because the only assertions here that can hear a diagnostic from a run that
+exits 0 are the two stdin comparisons and the differential fuzzer, and a
+certificate policies value does not reach any of them. `exitcode=86` alone
+does nothing for UBSan: the code is used only if UBSan halts, and by default
+it reports and continues. The same binary on the same input exits 0 with
+`exitcode=86` alone and 86 with `halt_on_error=1`, measured directly as well.
+
+So the first row is the misleading one. Five failures out of 427 look like the
+suite catching it, and what they actually show is a hot path and two
+assertions that happen to compare stderr. A hundred lines of this program are
+not on that path.
+
 If `openssl` is not on `PATH`, `t/run.sh` exits 2 instead of reporting skips.
 Every expected value comes from it, so without it the suite would be comparing
 `derx` to `derx`, and that is no pass at all.

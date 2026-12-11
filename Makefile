@@ -146,9 +146,26 @@ overread: derx.c
 # exitcode=86 is load-bearing, not decoration. By default a sanitizer abort
 # exits 1, and t/run.sh asserts exit 1 for "cleanly rejected this input" - so
 # without this, test-asan silently could not fail: a heap overflow would score
-# as a correct diagnostic. UBSan needs halt_on_error too, because it otherwise
-# prints and keeps going. Copied from inflate, which found the collision the
-# hard way.
+# as a correct diagnostic.
+#
+# halt_on_error is the same shape for UBSan and it has now been measured here
+# rather than inherited from inflate. A signed left shift past the width of
+# int, planted with its result discarded so nothing the suite compares
+# changes:
+#
+#   where it was planted            UBSAN_OPTIONS            the suite said
+#   cmd_parse, run by every input   exitcode=86 alone        422 passed, 5 failed
+#   cmd_parse                       halt_on_error=1 as well  168 passed, 324 failed
+#   cp_walk, only a policies value  exitcode=86 alone        427 passed, 0 failed
+#
+# The last line is the one that matters. UBSan printed "left shift of 2 by 31
+# places cannot be represented in type 'int'" on stderr and the whole suite
+# passed, because the only assertions that can hear a diagnostic from a run
+# that exits 0 are the two stdin comparisons and the fuzzer, and a
+# certificatePolicies value does not reach them. exitcode=86 on its own is
+# decoration for UBSan: the code is used only if UBSan halts, and it does not.
+# Measured directly too: the same binary on the same input exits 0 with
+# exitcode=86 alone and 86 with halt_on_error=1.
 SANOPT = ASAN_OPTIONS=exitcode=86 \
 	 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:exitcode=86
 
