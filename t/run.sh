@@ -1843,7 +1843,18 @@ reject 'length octet 0xff is reserved' "$T/m.der"
 : > "$T/m.der"
 reject 'empty input' "$T/m.der"
 der "$T/m.der" 1f ff ff ff ff ff ff ff ff ff 7f 00
-reject 'tag number too wide to represent' "$T/m.der"
+reject 'tag number wider than 64 bits' "$T/m.der"
+# And the other of the two bounds on a tag number, which had no input aimed
+# at it: 2^32 + 5, ten septets' worth short of the 64-bit check above, so it
+# leaves the accumulator loop intact and fails only the width derx prints a
+# tag at. Both call sites printed the same text until now, and the refusal
+# census reads distinct format strings, so the format read as reached while
+# this site was untested. Deleting the check left the suite at 427 passed, 0
+# failed and derx printing `prim: NULL` for these bytes, the tag number
+# truncated into an unsigned: a wrong answer, where openssl refuses with
+# "header too long".
+der "$T/m.der" 1f 90 80 80 80 05 00
+reject 'tag number wider than the 32 bits derx prints' "$T/m.der"
 
 # A chain of nested SEQUENCEs, each a valid wrapper for the next, is the
 # shape that turns recursion into a stack overflow. openssl stops at a
@@ -2724,9 +2735,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 425 ]; then
+if [ "$_ran" -ne 426 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 425" \
+	    "$_ran assertions above this line, expected 426" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

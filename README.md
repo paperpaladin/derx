@@ -309,12 +309,12 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2970 logged, each matching exactly one of 67 formats
-ok    refusals: 65 of 67 reached, the rest the written-down set
-ok    assertions: 425 above this line, the number this file expects
+ok    refusals: 2967 logged, each matching exactly one of 69 formats
+ok    refusals: 67 of 69 reached, the rest the written-down set
+ok    assertions: 426 above this line, the number this file expects
 ok    elements: 5996 from the fixtures, 9484 from the trust store
 
-427 passed, 0 failed, 0 skipped
+428 passed, 0 failed, 0 skipped
 15480 DER elements compared against openssl asn1parse
 ```
 
@@ -788,13 +788,13 @@ two are `derx` alone, rather than averaging them.
 ## Every refusal derx can print
 
 `derx` refuses in one way: `die()`, with a format string written at the call
-site. There are 67 distinct ones. `t/run.sh` reads them out of `derx.c`, turns
+site. There are 69 distinct ones. `t/run.sh` reads them out of `derx.c`, turns
 each into a pattern, and matches them against every refusal the run printed,
 including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-65 of the 67 are reached by the refusals a run provokes, about 2,960 of them.
+67 of the 69 are reached by the refusals a run provokes, about 2,965 of them.
 That figure moves a little from run to run and the exact one is in the output
 rather than here: most of those refusals come from the fuzzer, whose corpus
 holds certificates openssl generates with a fresh key each run. What does not
@@ -813,6 +813,25 @@ and `realloc` failing in `slurp()`. A `ulimit -v` would reach it and is not
 used, because the same file runs against the ASan build, which reserves its
 shadow mapping up front and will not start under a limit small enough to fail
 a 64 KiB allocation.
+
+Counting distinct formats is what the census can do, and it is weaker than
+counting call sites: two `die()` calls printing the same text are one entry,
+and either one of them being reached marks the entry reached. Three formats
+were in that position. `tag number too large at %zu` came from both bounds on
+a tag number, the 64-bit one inside the accumulator loop and the 32-bit one on
+the width `derx` prints a tag at, and the only input aimed at either reached
+the first. Deleting the second left the suite at **427 passed, 0 failed**,
+with `1f 90 80 80 80 05 00`, a tag number of 2^32 + 5, truncated into an
+`unsigned` and printed as `prim: NULL`. That is a wrong answer and not a
+refusal, on bytes openssl rejects with "header too long", and nothing here
+could see it. The two bounds say different things now and there is an input
+aimed at each. `non-minimal tag number at %zu` was the same shape with both
+sites already tested, and it is split for the same reason.
+
+`out of memory` is still two call sites under one format, `malloc` and
+`realloc` in `slurp()`, and it is left alone: both are the same unreachable
+condition in the same function, so splitting the format would put a second
+line in the written-down list saying what the first one says.
 
 `truncated at %zu: no identifier octet` is the first line of `hdr()`, and
 `hdr()` has two callers: `walk()` calls it inside `while (i < end)` and

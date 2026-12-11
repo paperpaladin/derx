@@ -121,19 +121,35 @@ static void hdr(const uint8_t *b, size_t end, size_t off, Hdr *h) {
 		 * two degenerate forms are already illegal in BER: a leading
 		 * 0x80 pads the number with a zero septet, and a number below
 		 * 31 had a one-byte form available. */
-		if (i < end && b[i] == 0x80) die("non-minimal tag number at %zu", off);
+		if (i < end && b[i] == 0x80)
+			die("non-minimal tag number at %zu: leading zero septet", off);
 		uint64_t t = 0;
 		for (;;) {
 			if (i >= end) die("truncated tag number at %zu", off);
-			if (t > (UINT64_MAX >> 7)) die("tag number too large at %zu", off);
+			if (t > (UINT64_MAX >> 7))
+				die("tag number at %zu needs more than 64 bits", off);
 			t = (t << 7) | (b[i] & 0x7fu);
 			if (!(b[i++] & 0x80)) break;
 		}
-		if (t < 0x1f) die("non-minimal tag number at %zu", off);
+		if (t < 0x1f)
+			die("non-minimal tag number at %zu: the one-byte form "
+			    "holds this tag", off);
 		/* The printed form is "<ASN1 %u>" / "cont [ %u ]", so the tag
 		 * has to fit the width we print it at; a 2^32 tag number is
-		 * not a thing any real encoder emits. */
-		if (t > 0xffffffffu) die("tag number too large at %zu", off);
+		 * not a thing any real encoder emits.
+		 *
+		 * This used to print the same message as the 64-bit check
+		 * above, and the refusal census reads distinct format strings
+		 * out of this file, so one format covered two call sites and
+		 * the only input aiming at either reached the other. Deleting
+		 * this line left the suite at 427 passed, 0 failed while
+		 * `1f 90 80 80 80 05 00`, a tag number of 2^32 + 5, truncated
+		 * into `unsigned` and printed as `prim: NULL`: a wrong answer
+		 * rather than a refusal, on bytes openssl rejects with
+		 * "header too long". Two messages, two entries in the census,
+		 * and an input aimed at each. */
+		if (t > 0xffffffffu)
+			die("tag number at %zu needs more than 32 bits", off);
 		h->tag = (unsigned)t;
 	}
 
