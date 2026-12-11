@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,350 DER elements** compare identically, of which 9,484 come
+Currently **15,480 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -104,6 +104,19 @@ An empty value field cannot be read as a value of its own, because a
 multi-line value always has at least one `ext+=` line under it and a decoder
 with nothing to print declines instead. `?` in the value field still means
 `derx` has no decoder for that extension.
+
+Which form a value takes follows openssl's rendering of **that value**, not
+the extension it belongs to. `Atos_TrustedRoot_2011` is why that is in the
+code and not only in this file: its `certificatePolicies` is one policy with
+no qualifiers, so openssl renders the whole value as
+`Policy: 1.3.6.1.4.1.6189.3.4.1.1` on one line, where six other certificates
+in the same store need four lines for the same extension. A decoder that can
+produce more than one line counts its lines first and keeps a single one on
+the `ext=` line without openssl's indentation, which is what the oracle does
+to a one-line value. It was found by the trust-store comparison going red on
+1 certificate out of 148, and the same latent bug was in the
+`authorityInfoAccess` decoder, where a certificate with a single access
+description renders on one line. There is one in the fixtures now.
 
 Changing this moved three things in the harness and two of them were caught
 rather than remembered. The filter separating the nine field lines from the
@@ -234,7 +247,7 @@ ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
-ok    cert extension values: 490 compared, 0 disagreed with openssl
+ok    cert extension values: 498 compared, 0 disagreed with openssl
       basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 22
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
@@ -245,8 +258,9 @@ ok    cert extension values: 490 compared, 0 disagreed with openssl
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 1
       crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
-ok    per-extension counts: ten extensions, each above its own floor
-ok    every extension value derx prints has an oracle (10 of 10 extensions answered)
+      certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
+ok    per-extension counts: eleven extensions, each above its own floor
+ok    every extension value derx prints has an oracle (11 of 11 extensions answered)
 ok    truncated: content short by exactly one byte
 ok    child short by one byte reads into its sibling
 ok    nesting 128 deep, accepted by both
@@ -297,11 +311,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2970 logged, each matching exactly one of 67 formats
 ok    refusals: 65 of 67 reached, the rest the written-down set
-ok    assertions: 413 above this line, the number this file expects
-ok    elements: 5866 from the fixtures, 9484 from the trust store
+ok    assertions: 425 above this line, the number this file expects
+ok    elements: 5996 from the fixtures, 9484 from the trust store
 
-415 passed, 0 failed, 0 skipped
-15350 DER elements compared against openssl asn1parse
+427 passed, 0 failed, 0 skipped
+15480 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -396,11 +410,12 @@ Every expected value comes from it, so without it the suite would be comparing
 - From a certificate: version, serial, signature algorithm, issuer and subject
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
-- Ten extensions decoded: basic constraints, key usage, extended key usage,
-  subject key identifier, authority key identifier (keyid-only form), subject
-  alternative name (DNS, IP, email, URI), inhibit any policy, policy
-  constraints, authority information access, and CRL distribution points
-  (a fullName of renderable GeneralNames, with the reason flags). Every other extension's name
+- Eleven extensions decoded: basic constraints, key usage, extended key
+  usage, subject key identifier, authority key identifier (keyid-only form),
+  subject alternative name (DNS, IP, email, URI), inhibit any policy, policy
+  constraints, authority information access, CRL distribution points
+  (a fullName of renderable GeneralNames, with the reason flags), and
+  certificate policies (the CPS and userNotice qualifiers). Every other extension's name
   and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
@@ -509,10 +524,9 @@ This is the half of the document that matters.
   disagreements for that reason, and each decline has to fall into one of the
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
-- The other extensions are names only. Certificate policies, name
-  constraints, private key usage period, Netscape cert type: the extension's
-  name and critical flag are printed and compared, and the value prints as
-  `?`.
+- The other extensions are names only. Name constraints, private key usage
+  period, Netscape cert type: the extension's name and critical flag are
+  printed and compared, and the value prints as `?`.
   `inhibitAnyPolicy` and `policyConstraints` have come off that list, because
   openssl renders both on a single line and the format therefore holds them.
   `authorityInfoAccess` has come off it too, and it is the first value that
@@ -538,6 +552,21 @@ This is the half of the document that matters.
   ends in two newlines, on all 12 certificates and both generated fixtures,
   and no other extension's `-ext` output does, so `derx` prints a bare `ext+=`
   line after every distribution point. Removing it fails three assertions.
+  `certificatePolicies` is the last of the three, 7 of the 148 certificates.
+  The policy OID, a CPS qualifier and a userNotice with an explicitText are
+  all in the store; two policies in one extension, two CPS qualifiers in one
+  policy, and a noticeRef come from fixtures, which is what established that
+  openssl puts no blank line between policies or qualifiers where it does put
+  one between distribution points, and that the notice numbers are labelled
+  `Number:` for one and `Numbers:` for several. A qualifier OID that is
+  neither CPS nor userNotice declines the whole value.
+
+  Two of those certificates hold their explicitText as a BMPString, and
+  openssl prints a DisplayText with `BIO_printf("%.*s")`, which stops at the
+  first NUL octet. A BMPString has 00 before every ASCII character, so what
+  openssl actually writes is `Explicit Text: ` and then the end of the line.
+  `derx` stops at the same octet, because the format is openssl's and not
+  ours. Printing the whole string instead fails two assertions.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so

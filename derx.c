@@ -347,6 +347,9 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
 	{ "2.5.29.37", "X509v3 Extended Key Usage",           NULL },
 	{ "2.5.29.46", "X509v3 Freshest CRL",                 NULL },
 	{ "2.5.29.54", "X509v3 Inhibit Any Policy",           NULL },
+	{ "2.5.29.32.0", "X509v3 Any Policy",                 NULL },
+	{ "1.3.6.1.5.5.7.2.1", "Policy Qualifier CPS",        NULL },
+	{ "1.3.6.1.5.5.7.2.2", "Policy Qualifier User Notice", NULL },
 	{ "1.3.6.1.5.5.7.1.1", "Authority Information Access", NULL },
 
 	/* access methods, used by the authorityInfoAccess decoder */
@@ -1190,8 +1193,27 @@ static void put_bitnames(const Hdr *h, const uint8_t *b, const char *const *name
  * multi-line value always has at least one `ext+=` line after it, and a
  * decoder that would print none returns 0 instead, which prints `?`. `?`
  * still means derx has no decoder for the extension.
+ *
+ * Which form a value takes is decided by openssl's rendering of that value,
+ * not by the extension, and `Atos_TrustedRoot_2011` is why that distinction
+ * is in the code rather than only in the contract: its certificatePolicies is
+ * one policy with no qualifiers, so openssl renders the whole thing as
+ * `Policy: 1.3.6.1.4.1.6189.3.4.1.1` on a line of its own, where six other
+ * certificates in the same store need four lines for the same extension. A
+ * decoder that can produce several lines therefore counts them first and sets
+ * `ext_inline` when there is one, and `ext_cont()` then keeps that line on the
+ * `ext=` line and drops openssl's indentation from it, which is what the
+ * oracle does to a one-line value. Found by the trust-store comparison going
+ * red on that one certificate out of 148.
  */
-static void ext_cont(void) { fputs("\next+=", stdout); }
+static int ext_inline;   /* this value occupies exactly one line */
+static int ext_first;    /* no line of it has been started yet */
+
+static void ext_cont(int indent) {
+	if (ext_inline && ext_first) { ext_first = 0; return; }
+	fputs("\next+=", stdout);
+	for (int i = 0; i < indent; i++) putchar(' ');
+}
 
 /*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
@@ -1230,11 +1252,155 @@ static void gn_put(const Hdr *h, const uint8_t *b) {
 	}
 }
 
+/*
+ * A DisplayText, as openssl prints one.
+ *
+ * openssl writes it with BIO_printf("%.*s"), which stops at the first NUL
+ * octet in the content. A BMPString holds 00 before every ASCII character, so
+ * openssl prints nothing at all for the explicitText of two certificates
+ * here: measured, the line is `Explicit Text: ` and then it ends. The output
+ * format is openssl's, so derx stops at the same octet rather than printing
+ * the text openssl meant to print.
+ */
+static void put_displaytext(const Hdr *h, const uint8_t *b) {
+	const uint8_t *p = content(h, b);
+	size_t n = 0;
+	while (n < h->len && p[n] != 0) n++;
+	fwrite(p, 1, n, stdout);
+}
+
+static int is_displaytext(const Hdr *h) {
+	/* DisplayText, RFC 5280 4.2.1.4: IA5String, VisibleString, BMPString
+	 * or UTF8String. Any other tag is a shape openssl's own decoder
+	 * refuses, so there is no rendering of it to agree with. */
+	return h->cls == CLS_UNIV && !h->cons &&
+	       (h->tag == 22 || h->tag == 26 || h->tag == 30 || h->tag == 12);
+}
+
+/*
+ * One pass over a certificatePolicies value, either checking it or printing
+ * it. Called twice, with `print` 0 and then 1, so that a qualifier derx
+ * cannot render declines the whole extension instead of truncating it. One
+ * body rather than two loops, because the structure is four levels deep and
+ * two copies of it would be two things to keep in step.
+ *
+ * Returns the number of lines the value takes, or 0 for a shape derx does not
+ * render, having printed nothing. A value has at least one line, so 0 is
+ * unambiguous.
+ *
+ * The layout is openssl's, measured from the 7 certificates here and from
+ * generated fixtures for the shapes they do not carry: `    Policy: ` and the
+ * OID, then each qualifier at six spaces, `CPS: ` with the URI or
+ * `User Notice:` with its parts at eight. No blank lines anywhere, which a
+ * two-policy fixture established, since openssl does put one between CRL
+ * distribution points. Organization and the notice numbers come from a
+ * fixture too: `Number: 42` for one and `Numbers: 1, 2, 7` for several.
+ */
+static int cp_walk(Rd list, const uint8_t *b, int print) {
+	int nline = 0;
+	while (rd_more(&list)) {
+		Hdr pi = rd_next(&list, "policyInformation");
+		expect(&pi, CLS_UNIV, 16, 1, "policyInformation");
+		Rd p = rd_in(&list, &pi);
+		Hdr id = rd_next(&p, "policyIdentifier");
+		char txt[oid_len(&id, b) + 1];
+		const char *d = oid_of(&id, b, txt);
+		if (print) {
+			const char *ln = oid_ln(d);
+			ext_cont(4);
+			printf("Policy: %s", ln ? ln : d);
+		}
+		nline++;
+		if (!rd_more(&p)) continue;
+		Hdr qs = rd_next(&p, "policyQualifiers");
+		expect(&qs, CLS_UNIV, 16, 1, "policyQualifiers");
+		rd_end(&p, "policyInformation");
+		Rd q = rd_in(&p, &qs);
+		if (!rd_more(&q)) return 0;
+		while (rd_more(&q)) {
+			Hdr qi = rd_next(&q, "policyQualifierInfo");
+			expect(&qi, CLS_UNIV, 16, 1, "policyQualifierInfo");
+			Rd qr = rd_in(&q, &qi);
+			Hdr qid = rd_next(&qr, "policyQualifierId");
+			char qtxt[oid_len(&qid, b) + 1];
+			const char *qd = oid_of(&qid, b, qtxt);
+			Hdr val = rd_next(&qr, "qualifier");
+			rd_end(&qr, "policyQualifierInfo");
+			if (strcmp(qd, "1.3.6.1.5.5.7.2.1") == 0) {
+				if (val.cls != CLS_UNIV || val.tag != 22 || val.cons)
+					return 0;
+				if (print) {
+					ext_cont(6);
+					fputs("CPS: ", stdout);
+					fwrite(content(&val, b), 1, val.len, stdout);
+				}
+				nline++;
+				continue;
+			}
+			if (strcmp(qd, "1.3.6.1.5.5.7.2.2") != 0) return 0;
+			expect(&val, CLS_UNIV, 16, 1, "userNotice");
+			Rd un = rd_in(&qr, &val);
+			if (print) { ext_cont(6); fputs("User Notice:", stdout); }
+			nline++;
+			if (rd_more(&un)) {
+				Hdr nr = rd_peek(&un, "userNotice");
+				if (nr.cls == CLS_UNIV && nr.tag == 16 && nr.cons) {
+					rd_next(&un, "noticeRef");
+					Rd ri = rd_in(&un, &nr);
+					Hdr org = rd_next(&ri, "organization");
+					if (!is_displaytext(&org)) return 0;
+					Hdr nn = rd_next(&ri, "noticeNumbers");
+					expect(&nn, CLS_UNIV, 16, 1, "noticeNumbers");
+					rd_end(&ri, "noticeRef");
+					Rd ni = rd_in(&ri, &nn);
+					int cnt = 0;
+					Rd cs = ni;
+					while (rd_more(&cs)) {
+						Hdr n1 = rd_next(&cs, "noticeNumber");
+						small_int(&n1, b);
+						cnt++;
+					}
+					nline += 2;
+					if (print) {
+						ext_cont(8);
+						fputs("Organization: ", stdout);
+						put_displaytext(&org, b);
+						ext_cont(8);
+						printf("Number%s: ",
+						       cnt > 1 ? "s" : "");
+						int first = 1;
+						while (rd_more(&ni)) {
+							Hdr n1 = rd_next(&ni, "noticeNumber");
+							printf("%s%lu", first ? "" : ", ",
+							       small_int(&n1, b));
+							first = 0;
+						}
+					}
+				}
+			}
+			if (rd_more(&un)) {
+				Hdr et = rd_next(&un, "explicitText");
+				if (!is_displaytext(&et)) return 0;
+				nline++;
+				if (print) {
+					ext_cont(8);
+					fputs("Explicit Text: ", stdout);
+					put_displaytext(&et, b);
+				}
+			}
+			rd_end(&un, "userNotice");
+		}
+	}
+	return nline;
+}
+
 /* Returns 0 if this extension is one derx does not decode, in which case
  * nothing was printed. */
 static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 	const uint8_t *b = r->b;
 	Rd v = rd_in(r, oct);
+	ext_inline = 0;
+	ext_first = 1;
 
 	if (strcmp(dotted, "2.5.29.19") == 0) {        /* Basic Constraints */
 		Hdr s = rd_next(&v, "basicConstraints");
@@ -1380,6 +1546,17 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		}
 		return printed;
 	}
+	if (strcmp(dotted, "2.5.29.32") == 0) {        /* Certificate Policies */
+		/* RFC 5280 4.2.1.4: SEQUENCE OF PolicyInformation. Walked
+		 * twice by cp_walk(), once to decide and once to print. */
+		Hdr s = rd_next(&v, "certificatePolicies");
+		expect(&s, CLS_UNIV, 16, 1, "certificatePolicies");
+		rd_end(&v, "certificatePolicies");
+		int n = cp_walk(rd_in(&v, &s), b, 0);
+		if (n == 0) return 0;
+		ext_inline = n == 1;
+		return cp_walk(rd_in(&v, &s), b, 1) > 0;
+	}
 	if (strcmp(dotted, "2.5.29.31") == 0) {        /* CRL Distribution Points */
 		/* RFC 5280 4.2.1.13: SEQUENCE OF DistributionPoint, each a
 		 * SEQUENCE of three optional fields, [0] distributionPoint,
@@ -1435,6 +1612,8 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			ndp++;
 		}
 		if (ndp == 0) return 0;
+		/* Always more than one line: the shortest distribution point
+		 * is `Full Name:`, one name, and openssl's blank. */
 		Rd i = rd_in(&v, &s);
 		while (rd_more(&i)) {
 			Hdr dp = rd_next(&i, "distributionPoint");
@@ -1443,23 +1622,21 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			Rd ci = rd_in(&di, &f);
 			Hdr ch = rd_next(&ci, "distributionPointName");
 			Rd gi = rd_in(&ci, &ch);
-			ext_cont();
-			fputs("    Full Name:", stdout);
+			ext_cont(4);
+			fputs("Full Name:", stdout);
 			while (rd_more(&gi)) {
 				Hdr g = rd_next(&gi, "general name");
-				ext_cont();
-				fputs("      ", stdout);
+				ext_cont(6);
 				gn_put(&g, b);
 			}
 			if (rd_more(&di)) {
 				Hdr r = rd_next(&di, "reasons");
-				ext_cont();
-				fputs("    Reasons:", stdout);
-				ext_cont();
-				fputs("      ", stdout);
+				ext_cont(4);
+				fputs("Reasons:", stdout);
+				ext_cont(6);
 				put_bitnames(&r, b, reason_name, "reasons");
 			}
-			ext_cont();     /* openssl's blank line after each one */
+			ext_cont(0);    /* openssl's blank line after each one */
 		}
 		return 1;
 	}
@@ -1479,6 +1656,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		expect(&s, CLS_UNIV, 16, 1, "authorityInfoAccess");
 		rd_end(&v, "authorityInfoAccess");
 		Rd scan = rd_in(&v, &s);
+		int nad = 0;
 		while (rd_more(&scan)) {
 			Hdr ad = rd_next(&scan, "accessDescription");
 			expect(&ad, CLS_UNIV, 16, 1, "accessDescription");
@@ -1489,7 +1667,14 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			Hdr loc = rd_next(&di, "accessLocation");
 			rd_end(&di, "accessDescription");
 			if (!gn_render(&loc)) return 0;
+			nad++;
 		}
+		if (nad == 0) return 0;
+		/* One line per access description, so a certificate with a
+		 * single one is a value openssl renders on one line. None
+		 * here is, which is exactly why the count is taken rather
+		 * than assumed. */
+		ext_inline = nad == 1;
 		Rd i = rd_in(&v, &s);
 		int printed = 0;
 		while (rd_more(&i)) {
@@ -1500,8 +1685,8 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			const char *md = oid_of(&m, b, mtxt);
 			const char *mln = oid_ln(md);
 			Hdr loc = rd_next(&di, "accessLocation");
-			ext_cont();
-			printf("    %s - ", mln ? mln : md);
+			ext_cont(4);
+			printf("%s - ", mln ? mln : md);
 			gn_put(&loc, b);
 			printed = 1;
 		}

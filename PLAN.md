@@ -812,7 +812,7 @@ pass did not reach.
 
 ### Milestone 2: the extensions that are names only
 
-- [ ] CRL distribution points, authority information access and certificate
+- [x] CRL distribution points, authority information access and certificate
       policies.
       landed: the multi-line `ext=` form, and `authorityInfoAccess` as its
       first user. The format is written down in the Contract above and in the
@@ -843,9 +843,22 @@ pass did not reach.
       the slash-separated one, measured from a fixture, and nothing in the
       trust store carries either, so the decline is a path nothing in the
       suite reaches and the README says so.
-      remains: `certificatePolicies`, 7 of the 148. Its nesting goes three
-      deep (`Policy:`, then `CPS:` or `User Notice:`, then `Explicit Text:`)
-      with a trailing blank on at least one of those lines.
+      landed: `certificatePolicies`, the last of the three, so this item is
+      done. 7 of the 148 carry one. Four things measured rather than guessed:
+      openssl puts no blank line between policies or between qualifiers,
+      where it does put one between distribution points; the notice numbers
+      are labelled `Number:` for one and `Numbers:` for several; a
+      DisplayText is printed with `%.*s`, so a BMPString explicitText stops
+      at its first NUL octet and openssl writes nothing after
+      `Explicit Text: `, which is what two of the certificates here do; and
+      a value's form follows openssl's rendering of that value rather than
+      the extension. That last one was a defect, found by the trust-store
+      comparison going red on 1 certificate of 148:
+      `Atos_TrustedRoot_2011` is one policy with no qualifiers, which openssl
+      renders on one line, so `derx` has to use the one-line form for it and
+      the multi-line form for the other six. The same latent bug was in the
+      `authorityInfoAccess` decoder, since a single access description also
+      renders on one line, and there is a fixture for it now.
       why: these three are the ones actually present in the corpus with `?` as
       their value. The format change came first because it is a change to the
       output contract and moves every extension assertion.
