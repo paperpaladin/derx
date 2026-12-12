@@ -493,6 +493,88 @@ pkup() { # pkup NAME HEX
 pkup ext-pkup-both 30:22:80:0F:32:30:32:36:30:31:30:31:30:30:30:30:30:30:5A:81:0F:32:30:32:37:30:31:30:31:30:30:30:30:30:30:5A
 pkup ext-pkup-nb   30:11:80:0F:32:30:32:36:30:31:30:31:30:30:30:30:30:30:5A
 pkup ext-pkup-na   30:11:81:0F:32:30:32:37:30:31:30:31:30:30:30:30:30:30:5A
+
+# ---------------------------------------------------------------------------
+# subjectAltName fixtures carrying a directoryName, which is the GeneralName
+# kind openssl renders with X509_NAME_oneline: /C=GB/O=Ex Ltd/CN=Ex CA, the
+# slash-separated form, not the RFC 2253 form derx prints for an issuer or a
+# subject. There is one DirName anywhere in /etc/ssl/certs, in Izenpe.com's
+# subjectAltName, and it needs no escaping at all, so every rule below has a
+# fixture and nothing else.
+#
+# Built as raw DER through -addext rather than through a config file. A
+# dirName section can hold neither a multi-valued relative distinguished
+# name nor a control octet, and both are rules of their own here.
+#
+# sandir builds the simple shape -- a Name of one-attribute commonName sets
+# with a repeated value octet -- because the three budget fixtures below
+# differ only in those counts, and 800 characters of 78:78:78 would hide
+# what the difference is.
+hexlen() { # hexlen N -- the DER length octets for a content length of N
+	if   [ "$1" -lt 128 ]; then printf '%02X' "$1"
+	elif [ "$1" -lt 256 ]; then printf '81:%02X' "$1"
+	else printf '82:%02X:%02X' $(($1 / 256)) $(($1 % 256 ))
+	fi
+}
+lenlen() { # lenlen N -- how many octets hexlen N is
+	if   [ "$1" -lt 128 ]; then printf 1
+	elif [ "$1" -lt 256 ]; then printf 2
+	else printf 3
+	fi
+}
+sandir() { # sandir NAME COUNT,BYTE... -- one UTF8String commonName per pair
+	_name=$1; shift
+	_sets=''; _slen=0
+	for _a in "$@"; do
+		_c=${_a%%,*}; _b=${_a#*,}
+		_v=''; _i=$_c
+		while [ "$_i" -gt 0 ]; do _v="$_v:$_b"; _i=$((_i - 1)); done
+		_vl=$((1 + $(lenlen "$_c") + _c))
+		_al=$((5 + _vl))
+		_atv="30:$(hexlen $_al):06:03:55:04:03:0C:$(hexlen "$_c")${_v}"
+		_ae=$((1 + $(lenlen $_al) + _al))
+		_sets="$_sets:31:$(hexlen $_ae):$_atv"
+		_slen=$((_slen + 1 + $(lenlen $_ae) + _ae))
+	done
+	_sets=${_sets#:}
+	_nl=$((1 + $(lenlen $_slen) + _slen))
+	_gl=$((1 + $(lenlen $_nl) + _nl))
+	gen "$_name" -newkey rsa:2048 -sha256 -days 365 -subj "/CN=$_name" \
+		-addext "2.5.29.17=DER:30:$(hexlen $_gl):A4:$(hexlen $_nl):30:$(hexlen $_slen):$_sets"
+}
+# The escapes, the two separators, the attribute order and the join with
+# another GeneralName, in one name. Five sets: C=GB as a PrintableString,
+# then `Ex, Ltd. #1 ` with a trailing space, then a two-attribute set whose
+# second attribute type openssl has no name for, then every character RFC 2253
+# escapes and this form does not, then a tab and a DEL. openssl prints
+#   DirName:/C=GB/O=Ex, Ltd. #1 /CN=a\+b\/c+1.2.3.4=z/CN=a<b>c;d=e\f"g/CN=x\x09y\x7F, DNS:x.example
+# so the comma, the equals sign, the backslash, the quote, the angle
+# brackets, the semicolon, the leading # and the trailing space all travel
+# unescaped, and only / and + are escaped.
+gen ext-san-dir -newkey rsa:2048 -sha256 -days 365 -subj '/CN=sandir' \
+ -addext '2.5.29.17=DER:30:75:A4:68:30:66:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:15:30:13:06:03:55:04:0A:0C:0C:45:78:2C:20:4C:74:64:2E:20:23:31:20:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:16:30:14:06:03:55:04:03:0C:0D:61:3C:62:3E:63:3B:64:3D:65:5C:66:22:67:31:0E:30:0C:06:03:55:04:03:0C:05:78:09:79:7F:7A:82:09:78:2E:65:78:61:6D:70:6C:65'
+# No character decoding at all: the content octets go out one at a time. A
+# BMPString holds 00 before every ASCII character and openssl prints those
+# NULs, which is the one rule that would be satisfied by reusing the RFC 2253
+# renderer's string decoder and is therefore the one worth a fixture of its
+# own. Three sets: BMPString, UniversalString, T61String.
+gen ext-san-dir-raw -newkey rsa:2048 -sha256 -days 365 -subj '/CN=sandirraw' \
+ -addext '2.5.29.17=DER:30:3A:A4:38:30:36:31:11:30:0F:06:03:55:04:03:1E:08:00:68:00:69:00:E9:00:6A:31:11:30:0F:06:03:55:04:0A:1C:08:00:00:00:68:00:00:00:E9:31:0E:30:0C:06:03:55:04:03:14:05:C1:61:C2:62:7B'
+# The budget. openssl renders into a 256-byte buffer and stops before the
+# first attribute that would not fit, so the three differ only in the last
+# attribute's value. 1 for the separator, 2 for CN, 1 for the equals sign and
+# the width the value takes after escaping: four 49-octet values are 212, so
+# a fifth of 39 octets lands exactly on 255 and renders, and one of 40 lands
+# on 256 and the whole attribute is dropped. One each side of the limit,
+# because an off-by-one either way is otherwise invisible: a 43-octet fifth
+# attribute is 259 and is dropped under both readings.
+#
+# The third pins the width rather than the octet count. Ten tab octets are
+# forty characters, so it lands on the same 256 and is dropped, where a
+# renderer counting octets would make it 226 and print it.
+sandir ext-san-dir-fit  49,78 49,78 49,78 49,78 39,78
+sandir ext-san-dir-cut  49,78 49,78 49,78 49,78 40,78
+sandir ext-san-dir-wide 49,78 49,78 49,78 49,78 10,09
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -796,14 +878,21 @@ EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
 # Whether a decline is one anything here has named. openssl rendered the value
 # and the `ext=` form can hold it, in one line or several, so a "?" is derx
 # having no decoder for something it claims to decode. One gap is named in the
-# repository and it reaches two extensions: openssl writes a directoryName as
-# /C=FR/O=Dhimyotis/CN=Certigna, slash-separated with the attributes in
-# encoding order, which is not the RFC 2253 form derx prints for an issuer or
-# a subject, and derx has no second name renderer. It blocks one
-# subjectAltName and all five of the full authority key identifiers in the
-# trust store. It is recognised by what openssl printed, not by how many of
-# them arrive, and not by the extension alone: a DirName turning up in a third
-# extension is a disagreement until somebody looks at it.
+# repository and it reaches one extension: a full authority key identifier
+# puts its issuer on a labelled line of its own, which this format can hold
+# now that the ext+= form exists, and derx still prints "?" for all five in
+# the trust store. It is recognised by what openssl printed, not by how many
+# of them arrive, and not by the extension alone: a DirName turning up in an
+# extension not named here is a disagreement until somebody looks at it.
+#
+# subjectAltName was in this list until the slash-separated name renderer
+# landed and Izenpe.com's DirName started agreeing. The two extensions that
+# still have no renderer for a directoryName are crlDistributionPoints and
+# nameConstraints, and they need a third form again, with spaces around the
+# equals signs and a quoted value: measured, the same name renders as
+# /C=GB/O=Ex Ltd, Inc./CN=a\+b\/c in a subjectAltName and as
+# C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c" in a cRLIssuer. Neither arrives in
+# the trust store, so neither is counted here at all.
 #
 # The declines used to be judged by a ceiling instead, and a ceiling is slack a
 # defect can sit in: authorityKeyIdentifier's was $ncert/10, 14 here, against 5
@@ -832,7 +921,7 @@ answered() { # answered FILE -- the extensions derx printed a value for
 
 named_decline() { # named_decline SHORTNAME ORACLE_BLOCK
 	case $1 in
-	subjectAltName|authorityKeyIdentifier)
+	authorityKeyIdentifier)
 		case $2 in *DirName:*) return 0 ;; esac ;;
 	esac
 	return 1
@@ -882,7 +971,8 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
          ext-pc-req ext-pc-inh ext-pc-both ext-aia ext-aia1 ext-crldp \
          ext-cp ext-cpref ext-pkup-both ext-pkup-nb ext-pkup-na \
-         ext-nc ext-nc6 ext-ncmin pss; do
+         ext-nc ext-nc6 ext-ncmin ext-san-dir ext-san-dir-raw \
+         ext-san-dir-fit ext-san-dir-cut ext-san-dir-wide pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1714,12 +1804,12 @@ fi
 # hand:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            148        0     1.000  ncert*4/5        22
+#   basicConstraints            148        0     1.000  ncert*4/5        37
 #   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        22
-#   authorityKeyIdentifier       29        5     0.196  ncert/10         22
-#   subjectAltName                2        1     0.014  1                 1
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        37
+#   authorityKeyIdentifier       29        5     0.196  ncert/10         32
+#   subjectAltName                3        0     0.020  1                 6
 #   inhibitAnyPolicy              0        0     0.000  0                 1
 #   policyConstraints             0        0     0.000  0                 3
 #   authorityInfoAccess           1        0     0.007  0                 1
@@ -1749,9 +1839,10 @@ fi
 # it.
 #
 # subjectAltName's floor is 1, the honest minimum: below 1 the extension is
-# not exercised by this group at all. Its 2 agreements are the whole of its
+# not exercised by this group at all. Its 3 agreements are the whole of its
 # trust-store coverage and it is meant to go red if the store stops carrying
-# a leaf certificate.
+# a leaf certificate. The third of the three is Izenpe.com, whose DirName
+# used to be the decline in the row beside it.
 #
 # extendedKeyUsage is floored at 0 here and at its exact fixture count below.
 # A floor of 1 on the trust store would be a floor that has never been met,
@@ -1763,12 +1854,12 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=32
+fxexp_basicConstraints=37
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=32
-fxexp_authorityKeyIdentifier=27
-fxexp_subjectAltName=1
+fxexp_subjectKeyIdentifier=37
+fxexp_authorityKeyIdentifier=32
+fxexp_subjectAltName=6
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
@@ -2796,9 +2887,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 444 ]; then
+if [ "$_ran" -ne 459 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 444" \
+	    "$_ran assertions above this line, expected 459" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

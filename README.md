@@ -311,13 +311,13 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2967 logged, each matching exactly one of 69 formats
+ok    refusals: 2971 logged, each matching exactly one of 69 formats
 ok    refusals: 67 of 69 reached, the rest the written-down set
-ok    assertions: 444 above this line, the number this file expects
-ok    elements: 6258 from the fixtures, 9484 from the trust store
+ok    assertions: 459 above this line, the number this file expects
+ok    elements: 6483 from the fixtures, 9484 from the trust store
 
-446 passed, 0 failed, 0 skipped
-15742 DER elements compared against openssl asn1parse
+461 passed, 0 failed, 0 skipped
+15967 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -535,23 +535,66 @@ This is the half of the document that matters.
   the full authority key identifier is blocked behind that renderer rather than
   behind the output format, which is the opposite of what PLAN.md said before
   it was measured.
-- Subject alternative name covers four of nine GeneralName kinds,
-  dNSName, iPAddress, rfc822Name, uniformResourceIdentifier. A directoryName,
-  otherName, x400Address, ediPartyName or registeredID anywhere in the list
-  makes the whole value print as `?`, deliberately: a partial list of the names
-  a certificate is valid for is worse than no list. One corpus certificate has
-  a DirName and is the sixth decline. It is the one place where openssl renders
-  the whole value on one line and `derx` still answers `?`, so the suite has it
-  as a gap named by what openssl printed: a value containing `DirName:` under
-  `subjectAltName`. A `?` anywhere else that openssl printed on one line fails
-  the run, which is what pins the other four decoded extensions.
+- Subject alternative name covers five of nine GeneralName kinds,
+  dNSName, iPAddress, rfc822Name, uniformResourceIdentifier and
+  directoryName. An otherName, x400Address, ediPartyName or registeredID
+  anywhere in the list makes the whole value print as `?`, deliberately: a
+  partial list of the names a certificate is valid for is worse than no list.
+  None of the four arrives in `/etc/ssl/certs` and there is no fixture for
+  any of them, so that decline is a path nothing in the suite reaches.
 
-  These six are declines, not refusals. `derx` still parses the file, still
+  These five are declines, not refusals. `derx` still parses the file, still
   prints the extension's name and critical flag, and still agrees with openssl
   about both; it declines only the value. The suite counts them apart from
   disagreements for that reason, and each decline has to fall into one of the
   two classes above: a ceiling on how many arrive would pass a defect that
   arrives as one more of them, and did.
+
+  `directoryName` needed a second name renderer, `put_oneline()`, and it is a
+  different renderer rather than a flag on the RFC 2253 one. openssl writes a
+  name inside a subjectAltName with `X509_NAME_oneline`, which goes through
+  the attributes in encoding order, separates them with `/`, separates two
+  attributes of the same relative distinguished name with `+`, and escapes
+  `/` and `+` and nothing else. An octet below 0x20 or above 0x7E becomes
+  `\xNN`, uppercase. The comma, the equals sign, the backslash, the quote,
+  the semicolon, the angle brackets, a leading `#` and a leading or trailing
+  space all travel unescaped, which is the opposite of the RFC 2253 rule for
+  every one of them, and the escaping runs over the content octets with no
+  character decoding at all: openssl writes the three characters of a
+  BMPString `hie` with an acute as `\x00h\x00i\x00\xE9`.
+
+  Every one of those rules was measured from DER built by hand and fed
+  through `openssl x509 -ext subjectAltName`, because the one DirName in
+  `/etc/ssl/certs` needs no escaping and so establishes none of them. Two
+  fixtures carry them: one name holding both escapes, a multi-valued relative
+  distinguished name, an attribute type openssl has no name for and every
+  character RFC 2253 escapes and this form does not, and a second holding a
+  BMPString, a UniversalString and a T61String for the raw-octet rule.
+  Replacing the loop with the RFC 2253 one fails that second fixture and no
+  other.
+
+  It also truncates, which is the part no specification would have told us.
+  openssl renders into a 256-byte buffer on the stack and stops before the
+  first attribute that would not fit, printing the ones before it and nothing
+  after. The budget charges 1 for the separator, the characters of the
+  attribute's short name, 1 for the equals sign, and the width the value
+  takes *after* escaping, so control octets exhaust it four times faster than
+  printable ones. Three fixtures sit on that boundary: four 49-octet
+  commonNames come to 212, a fifth of 39 octets lands on 255 and renders, one
+  of 40 lands on 256 and the whole attribute disappears, and ten tab octets
+  are forty characters rather than ten and disappear the same way. A renderer
+  counting octets instead of escaped width passes the first two and fails the
+  third.
+
+  Two value types are declined rather than rendered. openssl's `X509_NAME`
+  template also accepts a BIT STRING and a SEQUENCE as an attribute value and
+  prints their octets through the same escaping, measured: `/CN=\x07` for the
+  bit string `03 02 00 07` and `/CN=0\x02\x05\x00` for `30 02 05 00`, the
+  header included. That is a rendering of a value rather than of a name and
+  `derx` declines it, the same narrow line `print_name()` already takes.
+  openssl's own decoder refuses a VisibleString or a GeneralString there and
+  prints the raw bytes of the extension instead, so there is nothing to agree
+  with for those two.
 - The other extensions are names only. Netscape cert type, and anything else
   the trust store or a fixture happens to carry: the extension's name and
   critical flag are printed and compared, and the value prints as `?`.
@@ -626,8 +669,14 @@ This is the half of the document that matters.
   syntax for a subtree's `minimum`: with one of 1 present, openssl prints the
   base and nothing else, measured, so `derx` reads the field and prints
   nothing for it, the way it already treats an AlgorithmIdentifier's
-  parameters. A subtree whose base is a directoryName still declines, for the
-  reason the authority key identifier does.
+  parameters. A subtree whose base is a directoryName still declines, and the
+  reason is not the one given here before: it is not the renderer the
+  authority key identifier wants but the third one, with spaces around the
+  equals signs, because openssl prints a name constraint through
+  `GENERAL_NAME_print` and a subjectAltName through `i2v_GENERAL_NAME`.
+  Measured from one hand-built name put through both:
+  `/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` in a subjectAltName and
+  `C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"` in a name constraint.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so

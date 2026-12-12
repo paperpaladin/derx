@@ -1232,18 +1232,130 @@ static void ext_cont(int indent) {
 }
 
 /*
+ * A Name as X509_NAME_oneline renders it: /C=FR/O=Dhimyotis/CN=Certigna.
+ *
+ * openssl has three renderings of a distinguished name and this is the second
+ * of them. print_name() above does RFC 2253, for an issuer and a subject. The
+ * third puts spaces around the equals signs and quotes a value that needs
+ * escaping, `C = GB, O = "Ex Ltd, Inc."`, and is what GENERAL_NAME_print
+ * uses; derx does not have it, and the two extensions that need it say so.
+ *
+ * Four things make this a renderer of its own rather than a flag on the
+ * RFC 2253 one. All four are measured from openssl, with the DER built by
+ * hand, not read off a specification:
+ *
+ *   - encoding order, not reverse order. The separator is / between
+ *     attributes and + between two attributes of the same SET.
+ *   - the value's content octets go out one at a time with no character
+ *     decoding at all. openssl writes the three characters of a BMPString
+ *     "hie-acute" as \x00h\x00i\x00\xE9.
+ *   - only / and + are backslash-escaped. An octet below 0x20 or above 0x7E
+ *     becomes \xNN, uppercase. The comma, the equals sign, the backslash, the
+ *     quote, the semicolon, the angle brackets, a leading # and a leading or
+ *     trailing space all travel unescaped, which is the opposite of the
+ *     RFC 2253 rule for every one of them.
+ *   - it truncates. openssl renders into a 256-byte buffer on the stack and
+ *     stops before the first attribute that would not fit, printing the ones
+ *     before it and nothing else. The budget charges 1 for the separator, the
+ *     characters of the attribute's short name, 1 for the equals sign, and
+ *     the width the value takes after escaping, so control octets run out of
+ *     room four times faster than printable ones: measured, a 251-octet
+ *     commonName renders and a 252-octet one leaves the value empty, and 60
+ *     tab octets fit where 100 do not. The limit is a running total over the
+ *     whole name exceeding 255.
+ */
+#define OLMAX 255
+
+static size_t ol_width(const uint8_t *p, size_t n) {
+	size_t w = 0;
+	for (size_t i = 0; i < n; i++)
+		w += (p[i] < 0x20 || p[i] > 0x7e) ? 4
+		   : (p[i] == '/' || p[i] == '+')  ? 2 : 1;
+	return w;
+}
+
+static void put_oneline(const Rd *outer, const Hdr *nh) {
+	int na = name_walk(outer, nh, "directoryName", NULL);
+	if (na == 0) return;            /* openssl prints an empty value */
+	Atv a[na];
+	name_walk(outer, nh, "directoryName", a);
+	size_t used = 0;
+	for (int i = 0; i < na; i++) {
+		char txt[oid_len(&a[i].type, outer->b) + 1];
+		const char *dotted = oid_of(&a[i].type, outer->b, txt);
+		const char *sn = oid_rdn(dotted);
+		const char *label = sn != NULL ? sn : dotted;
+		const Hdr *v = &a[i].val;
+		const uint8_t *p = content(v, outer->b);
+		used += 1 + strlen(label) + 1 + ol_width(p, v->len);
+		if (used > OLMAX) return;
+		putchar(i > 0 && a[i - 1].set == a[i].set ? '+' : '/');
+		printf("%s=", label);
+		for (size_t j = 0; j < v->len; j++) {
+			if (p[j] < 0x20 || p[j] > 0x7e) {
+				printf("\\x%02X", p[j]);
+			} else {
+				if (p[j] == '/' || p[j] == '+') putchar('\\');
+				putchar(p[j]);
+			}
+		}
+	}
+}
+
+/* The Name inside a [4] directoryName, which is EXPLICIT because Name is
+ * itself a CHOICE. Returns the SEQUENCE and a reader over the [4]'s content,
+ * so a caller can check the attribute value types before anything is
+ * printed. */
+static Hdr dirname_of(const Rd *outer, const Hdr *h, Rd *inner) {
+	*inner = rd_in(outer, h);
+	Hdr nh = rd_next(inner, "directoryName");
+	expect(&nh, CLS_UNIV, 16, 1, "directoryName");
+	rd_end(inner, "directoryName");
+	return nh;
+}
+
+/*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
- * one of these too and the kinds derx can render are the same four.
+ * one of these too and the kinds derx can render are the same five.
  *
  * gn_render() answers whether this is one of them and prints nothing, so a
- * caller can scan a whole list before printing any of it. directoryName is
- * the kind that matters: openssl writes it as /C=FR/O=Dhimyotis/CN=Certigna,
- * slash-separated with the attributes in encoding order, which is not the
- * RFC 2253 form print_name() produces, and derx has no renderer for it.
+ * caller can scan a whole list before printing any of it.
+ *
+ * `oneline` is the caller saying which of openssl's two GeneralName printers
+ * renders this extension, because they disagree about a directoryName and
+ * about nothing else derx decodes. subjectAltName and authorityInfoAccess go
+ * through i2v_GENERAL_NAME, which writes the slash-separated form above;
+ * crlDistributionPoints and nameConstraints go through GENERAL_NAME_print,
+ * which writes the third form derx has no renderer for, so they pass 0 and a
+ * directoryName makes their value decline. Measured both ways from
+ * hand-built DER: the same name under the same attributes prints as
+ * `DirName:/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` in a subjectAltName and as
+ * `DirName:C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"` in a cRLIssuer.
  */
-static int gn_render(const Hdr *h) {
-	if (h->cls != CLS_CONT || h->cons) return 0;
+static int gn_render(const Rd *outer, const Hdr *h, int oneline) {
+	if (h->cls != CLS_CONT) return 0;
+	if (h->cons) {
+		if (h->tag != 4 || !oneline) return 0;
+		Rd inner;
+		Hdr nh = dirname_of(outer, h, &inner);
+		/* Every attribute value has to be a string type derx renders,
+		 * for the same reason print_name() refuses the rest: openssl's
+		 * X509_NAME template also accepts a BIT STRING and a SEQUENCE
+		 * and prints their octets, which is a rendering of a value
+		 * rather than of a name and derx declines it. */
+		int na = name_walk(&inner, &nh, "directoryName", NULL);
+		if (na == 0) return 1;
+		Atv a[na];
+		name_walk(&inner, &nh, "directoryName", a);
+		for (int i = 0; i < na; i++) {
+			const Hdr *v = &a[i].val;
+			if (v->cls != CLS_UNIV || v->cons
+			    || !renderable_string(v->tag))
+				return 0;
+		}
+		return 1;
+	}
 	switch (h->tag) {
 	case 1: case 2: case 6: return 1;
 	case 7:  return h->len == 4 || h->len == 16;
@@ -1264,8 +1376,16 @@ static void put_ip(const uint8_t *p, size_t n) {
 			       (p[2 * g] << 8) | p[2 * g + 1]);
 }
 
-static void gn_put(const Hdr *h, const uint8_t *b) {
+static void gn_put(const Rd *outer, const Hdr *h) {
+	const uint8_t *b = outer->b;
 	const uint8_t *p = content(h, b);
+	if (h->cons) {                  /* [4] directoryName, checked above */
+		Rd inner;
+		Hdr nh = dirname_of(outer, h, &inner);
+		fputs("DirName:", stdout);
+		put_oneline(&inner, &nh);
+		return;
+	}
 	switch (h->tag) {
 	case 1: fputs("email:", stdout); fwrite(p, 1, h->len, stdout); break;
 	case 2: fputs("DNS:", stdout);   fwrite(p, 1, h->len, stdout); break;
@@ -1559,14 +1679,14 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		Rd scan = i;
 		while (rd_more(&scan)) {
 			Hdr h = rd_next(&scan, "general name");
-			if (!gn_render(&h)) return 0;
+			if (!gn_render(&scan, &h, 1)) return 0;
 		}
 		int printed = 0;
 		while (rd_more(&i)) {
 			Hdr h = rd_next(&i, "general name");
 			if (printed) fputs(", ", stdout);
 			printed = 1;
-			gn_put(&h, b);
+			gn_put(&i, &h);
 		}
 		return printed;
 	}
@@ -1620,7 +1740,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 					int isip = base.cls == CLS_CONT &&
 						   !base.cons && base.tag == 7 &&
 						   (base.len == 8 || base.len == 32);
-					if (!isip && !gn_render(&base)) return 0;
+					if (!isip && !gn_render(&sr, &base, 0)) return 0;
 					if (rd_more(&sr)) {
 						Hdr m = rd_peek(&sr, "minimum");
 						if (m.cls == CLS_CONT && m.tag == 0 &&
@@ -1648,7 +1768,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 						putchar('/');
 						put_ip(p + half, half);
 					} else {
-						gn_put(&base, b);
+						gn_put(&sr, &base);
 					}
 				}
 			}
@@ -1755,7 +1875,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			if (!rd_more(&gi)) return 0;
 			while (rd_more(&gi)) {
 				Hdr g = rd_next(&gi, "general name");
-				if (!gn_render(&g)) return 0;
+				if (!gn_render(&gi, &g, 0)) return 0;
 			}
 			if (rd_more(&di)) {
 				Hdr r = rd_next(&di, "reasons");
@@ -1781,7 +1901,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			while (rd_more(&gi)) {
 				Hdr g = rd_next(&gi, "general name");
 				ext_cont(6);
-				gn_put(&g, b);
+				gn_put(&gi, &g);
 			}
 			if (rd_more(&di)) {
 				Hdr r = rd_next(&di, "reasons");
@@ -1820,7 +1940,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			oid_of(&m, b, mtxt);
 			Hdr loc = rd_next(&di, "accessLocation");
 			rd_end(&di, "accessDescription");
-			if (!gn_render(&loc)) return 0;
+			if (!gn_render(&di, &loc, 1)) return 0;
 			nad++;
 		}
 		if (nad == 0) return 0;
@@ -1841,7 +1961,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			Hdr loc = rd_next(&di, "accessLocation");
 			ext_cont(4);
 			printf("%s - ", mln ? mln : md);
-			gn_put(&loc, b);
+			gn_put(&di, &loc);
 			printed = 1;
 		}
 		return printed;

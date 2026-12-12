@@ -873,22 +873,40 @@ pass did not reach.
       shape without it to land first: `openssl req -addext
       authorityKeyIdentifier=keyid,issuer` puts the issuer in as a DirName too.
       So this item is blocked behind the next one, not behind the format.
-- [ ] The remaining five GeneralName kinds, starting with `directoryName`.
+- [ ] The remaining four GeneralName kinds: `otherName`, `x400Address`,
+      `ediPartyName`, `registeredID`.
+      landed: `directoryName`, and the renderer it needed. `put_oneline()`
+      writes the slash-separated form `X509_NAME_oneline` produces, which is
+      a renderer of its own rather than a flag on the RFC 2253 one: encoding
+      order, `/` between attributes and `+` inside one relative distinguished
+      name, `/` and `+` the only characters escaped, `\xNN` for an octet
+      below 0x20 or above 0x7E, and no character decoding at all, so a
+      BMPString's NUL padding is printed. Every rule came from DER built by
+      hand, because the one DirName in the trust store needs no escaping and
+      establishes none of them; the item's own suggestion of a config file
+      with a dirName section would not have reached two of the rules, since
+      openssl's config syntax can express neither a multi-valued relative
+      distinguished name nor a control octet.
+      The rule nothing would have predicted is that openssl truncates:
+      `X509_NAME_oneline` renders into a 256-byte stack buffer and drops the
+      first attribute that would not fit and everything after it, counting
+      the escaped width rather than the octets, so ten tab octets cost forty.
+      Three fixtures sit on that boundary at 255 and 256.
+      It is wired into `subjectAltName` and `authorityInfoAccess` only.
+      `crlDistributionPoints` and `nameConstraints` print a GeneralName
+      through openssl's other printer, `GENERAL_NAME_print`, and the two
+      disagree about a directoryName and about nothing else `derx` decodes:
+      measured from one name through both, `/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c`
+      against `C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"`. So `derx` now has
+      to be told which printer renders an extension, and the two that use the
+      second one still decline a directoryName.
+      remains: the four kinds above. None of them arrives in `/etc/ssl/certs`
+      and `openssl req` has no syntax for `x400Address` or `ediPartyName`, so
+      the next step is to find out what openssl prints for each, by
+      `-addext OID=DER:` if nothing else, before deciding whether there is a
+      rendering to agree with at all.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.
-      This item used to say `directoryName` reuses the existing
-      distinguished-name renderer, and that is wrong. Measured: `openssl
-      x509 -ext subjectAltName` on `Izenpe.com` prints
-      `DirName:/O=IZENPE S.A. ... /street=Avda del Mediterraneo ...`, which
-      is the slash-separated oneline form with attributes in encoding order,
-      not the RFC 2253 form `derx` prints for an issuer or a subject. So this
-      needs a second name renderer with its own escaping rules, and the only
-      input exercising them anywhere is that one certificate, which is thin
-      ground for guessing how openssl escapes the rest. Either generate
-      fixtures for the escapes first, through a config file with a dirName
-      section, or decode only the values that need no escaping and keep
-      declining the others, which is a decline with a reason rather than a
-      decline for want of a decoder.
 - [x] Name constraints, private key usage period.
       landed: `inhibitAnyPolicy` and `policyConstraints`, two of the four
       names this line started with. The
