@@ -671,6 +671,82 @@ gen pss            -newkey rsa:2048 -sigopt rsa_padding_mode:pss -sha256 \
 	-days 365 -subj '/CN=pss'
 
 # Other DER the oracle can emit, to get shapes a certificate never contains.
+# A certificate revocation list, which is a top-level structure the suite has
+# never had: a revokedCertificates list, a revocationDate per entry,
+# crlEntryExtensions and a CRL number.
+#
+# PLAN.md has `derx crl FILE` as a milestone-3 item and wrote its oracle down
+# as the blocker: "openssl ca needs setting up to generate one, and there is
+# no CRL on this machine". The second half is true and the first was an
+# inference about how much setting up. It is four files and a twelve-line
+# config section, below, signed with the CA key `gen` already made, and
+# nothing interactive. So the oracle exists before `derx crl` does, and the
+# CRL is an input to `derx parse` in the meantime, which is what found the two
+# OID rows derx was missing: openssl names 2.5.29.20 and 2.5.29.21 and derx
+# printed them in dotted form, so no CRL could ever have passed this diff.
+mkdir -p "$T/ca/newcerts"
+: > "$T/ca/index.txt"
+echo 1000 > "$T/ca/crlnumber"
+echo 01 > "$T/ca/serial"
+cat > "$T/ca/ca.cnf" <<CNF
+[ca]
+default_ca = d
+[d]
+dir = $T/ca
+database = $T/ca/index.txt
+crlnumber = $T/ca/crlnumber
+serial = $T/ca/serial
+new_certs_dir = $T/ca/newcerts
+certificate = $T/ca/ca.pem
+private_key = $T/rsa2048-sha256.key
+default_md = sha256
+default_crl_days = 30
+default_days = 365
+policy = p
+[p]
+commonName = supplied
+CNF
+crlok=0
+if [ -f "$T/rsa2048-sha256.der" ] &&
+   openssl x509 -in "$T/rsa2048-sha256.der" -inform DER \
+     -out "$T/ca/ca.pem" >/dev/null 2>&1 &&
+   openssl req -new -nodes -newkey rsa:2048 -keyout "$T/ca/leaf.key" \
+     -subj '/CN=revoked leaf' -out "$T/ca/leaf.csr" >/dev/null 2>&1 &&
+   openssl ca -config "$T/ca/ca.cnf" -batch -in "$T/ca/leaf.csr" \
+     -out "$T/ca/leaf.pem" >/dev/null 2>&1 &&
+   openssl ca -config "$T/ca/ca.cnf" -revoke "$T/ca/leaf.pem" \
+     -crl_reason keyCompromise >/dev/null 2>&1 &&
+   openssl ca -config "$T/ca/ca.cnf" -gencrl -out "$T/ca/crl.pem" \
+     >/dev/null 2>&1 &&
+   openssl crl -in "$T/ca/crl.pem" -outform DER -out "$T/crl.der" \
+     >/dev/null 2>&1; then
+	crlok=1
+	agree 'certificate revocation list, one revoked certificate' "$T/crl.der"
+else
+	skipt 'certificate revocation list' 'openssl ca would not generate one'
+fi
+# And one from a second encoder. gnutls certtool signs a CRL from the same key
+# and makes different choices with it: it puts an authorityKeyIdentifier in,
+# which openssl ca does not, so the two files are not the same structure twice.
+# A skip rather than a refusal, since certtool is not the oracle here and
+# openssl still judges the bytes.
+if [ "$crlok" -eq 1 ] && command -v certtool >/dev/null 2>&1; then
+	printf 'crl_next_update = 365\ncrl_number = 7\n' > "$T/ca/crl.tmpl"
+	if certtool --generate-crl --load-ca-privkey "$T/rsa2048-sha256.key" \
+	     --load-ca-certificate "$T/ca/ca.pem" --template "$T/ca/crl.tmpl" \
+	     --outfile "$T/ca/crl2.pem" >/dev/null 2>&1 &&
+	   openssl crl -in "$T/ca/crl2.pem" -outform DER -out "$T/crl2.der" \
+	     >/dev/null 2>&1; then
+		agree 'certificate revocation list from gnutls certtool' \
+		      "$T/crl2.der"
+	else
+		skipt 'certificate revocation list from gnutls certtool' \
+		      'certtool would not generate one'
+	fi
+else
+	skipt 'certificate revocation list from gnutls certtool' \
+	      'certtool is not installed'
+fi
 if openssl req -new -nodes -newkey rsa:2048 -keyout "$T/csr.key" -sha256 \
      -subj '/CN=csr' -outform DER -out "$T/csr.der" >/dev/null 2>&1; then
 	agree 'certificate request (PKCS#10)' "$T/csr.der"
@@ -3006,9 +3082,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 487 ]; then
+if [ "$_ran" -ne 491 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 487" \
+	    "$_ran assertions above this line, expected 491" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

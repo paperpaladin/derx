@@ -354,6 +354,8 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
 	{ "2.5.29.17", "X509v3 Subject Alternative Name",     NULL },
 	{ "2.5.29.18", "X509v3 Issuer Alternative Name",      NULL },
 	{ "2.5.29.19", "X509v3 Basic Constraints",            NULL },
+	{ "2.5.29.20", "X509v3 CRL Number",                  NULL },
+	{ "2.5.29.21", "X509v3 CRL Reason Code",             NULL },
 	{ "2.5.29.30", "X509v3 Name Constraints",             NULL },
 	{ "2.5.29.31", "X509v3 CRL Distribution Points",      NULL },
 	{ "2.5.29.32", "X509v3 Certificate Policies",         NULL },

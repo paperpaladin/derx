@@ -986,11 +986,29 @@ pass did not reach.
 ### Milestone 3: beyond the certificate
 
 - [ ] `derx crl FILE`, against `openssl crl -noout -text`.
+      landed: the oracle, which this item had written down as the blocker.
+      "There is no CRL on this machine" is true and "openssl ca needs setting
+      up" was an inference about how much setting up: it is four files and a
+      twelve-line config section, signed with a key the suite already
+      generates, and nothing interactive. `t/run.sh` now issues a
+      certificate, revokes it with `-crl_reason keyCompromise` and generates
+      the CRL, and `gnutls certtool --generate-crl` makes a second one from
+      the same key, which is a different encoder's habits rather than the
+      same structure twice: certtool puts an authorityKeyIdentifier in and
+      openssl's `ca` does not.
+      Both go through `derx parse` against `asn1parse` as ordinary `agree`
+      inputs, which found two OID rows derx did not have: openssl names
+      2.5.29.20 and 2.5.29.21 and derx printed them in dotted form, so no
+      CRL could ever have passed this diff. 80 rows in the table now.
+      remains: `derx crl FILE` itself. The oracle for it is
+      `openssl crl -noout -text`, whose layout is a third one to measure
+      after `-text` and `-ext`: a revokedCertificates list with a serial, a
+      revocation date and crlEntryExtensions per entry, and the CRL's own
+      extensions above them.
       why: a CRL is the same AlgorithmIdentifier, Name, Time and extension
       machinery already written, re-assembled, so it is mostly free, and it
       doubles the structural coverage of those pieces against a different
-      openssl subcommand. The oracle has to come first: `openssl ca` needs
-      setting up to generate one, and there is no CRL on this machine.
+      openssl subcommand. The oracle has to come first.
 - [ ] RSASSA-PSS signature algorithm parameters.
       landed: the fixture, and the two things it found. `openssl req -x509
       -sigopt rsa_padding_mode:pss` generates one, so the certificate is now

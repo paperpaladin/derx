@@ -232,7 +232,7 @@ ok    INTEGER -65535, dropped zero byte
 ok    OCTET STRING 0x7f is not printable
 ok    OID 2.999, not 26.39
 ok    OID arc wider than 64 bits
-ok    OID table: 70 rows read out of derx.c
+ok    OID table: 80 rows read out of derx.c
 ok    OID table row 2.5.4.3
 ...
 ok    OID table row 2.23.42.7.0
@@ -313,11 +313,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
-ok    assertions: 487 above this line, the number this file expects
-ok    elements: 6861 from the fixtures, 9484 from the trust store
+ok    assertions: 491 above this line, the number this file expects
+ok    elements: 6935 from the fixtures, 9484 from the trust store
 
-489 passed, 0 failed, 0 skipped
-16345 DER elements compared against openssl asn1parse
+493 passed, 0 failed, 0 skipped
+16419 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -711,6 +711,14 @@ This is the half of the document that matters.
   floors are 0, for the same reason `extendedKeyUsage`'s is.
 - No CRLs, no PKCS#7, no PKCS#12, no OCSP, no CSR field printing. `derx
   cert` refuses a certificate request, and the suite asserts that it does.
+  There is no `derx crl`, but the oracle for one exists now: PLAN.md had the
+  item blocked on "openssl ca needs setting up to generate one, and there is
+  no CRL on this machine", and the setting up is four files and a twelve-line
+  config section. Two CRLs are generated per run, one by `openssl ca` and one
+  by `gnutls certtool`, and both go through `derx parse` against `asn1parse`.
+  That is how the two missing OID rows were found: openssl names 2.5.29.20
+  and 2.5.29.21 and `derx` printed the dotted form, so no CRL could have
+  passed the diff.
 - The two obsolete unique identifiers are skipped: their content is read far
   enough to judge it and never printed, because `openssl x509 -text` prints
   nothing about them either and there would be nothing to compare a value
