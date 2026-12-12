@@ -247,16 +247,16 @@ ok    cert fields: key usage with a nonzero unused bit
 ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
-ok    cert extension values: 499 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 22
+ok    cert extension values: 498 compared, 0 disagreed with openssl
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 45
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 22
-      authorityKeyIdentifier   trust store:  29 agree (floor 14), 5 declined, all named  fixtures: 22
-      subjectAltName           trust store:   2 agree (floor 1), 1 declined, all named  fixtures: 1
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 45
+      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 40
+      subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 6
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
-      authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 1
+      authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 2
       crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
       certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
       privateKeyUsagePeriod    trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 3
@@ -271,8 +271,8 @@ ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
-ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 728 compared, 288 refused, 0 read by derx alone, 2184 ext lines)
-ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 372 compared, 260 refused, 0 read by derx alone, 1116 ext lines)
+ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 727 compared, 289 refused, 0 read by derx alone, 2181 ext lines)
+ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 371 compared, 261 refused, 0 read by derx alone, 1113 ext lines)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
@@ -313,11 +313,11 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2971 logged, each matching exactly one of 69 formats
 ok    refusals: 67 of 69 reached, the rest the written-down set
-ok    assertions: 459 above this line, the number this file expects
-ok    elements: 6483 from the fixtures, 9484 from the trust store
+ok    assertions: 483 above this line, the number this file expects
+ok    elements: 6819 from the fixtures, 9484 from the trust store
 
-461 passed, 0 failed, 0 skipped
-15967 DER elements compared against openssl asn1parse
+485 passed, 0 failed, 0 skipped
+16303 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -438,7 +438,7 @@ Every expected value comes from it, so without it the suite would be comparing
   as RFC 2253 strings, validity in openssl's date layout, public key algorithm
   and size for RSA and EC.
 - Thirteen extensions decoded: basic constraints, key usage, extended key
-  usage, subject key identifier, authority key identifier (keyid-only form),
+  usage, subject key identifier, authority key identifier,
   subject alternative name (DNS, IP, email, URI), inhibit any policy, policy
   constraints, authority information access, CRL distribution points
   (a fullName of renderable GeneralNames, with the reason flags),
@@ -525,16 +525,6 @@ This is the half of the document that matters.
   prints `keybits=-`. For Ed25519 that is not a gap but the honest answer:
   openssl prints `ED25519 Public-Key:` with no bit count, so there is no number
   to agree with, and the suite asserts the absence.
-- Only the keyid-only form of the authority key identifier. Five of the 148
-  certificates here carry one with an issuer name and serial as well, and the
-  value prints as `?`. The reason used to be the format and is not any more:
-  the `ext+=` form holds four labelled lines perfectly well. What is missing is
-  a renderer for openssl's `DirName:/C=FR/O=Dhimyotis/CN=Certigna`, which is
-  slash-separated with the attributes in encoding order and is not the RFC 2253
-  form `print_name()` produces. All five of those certificates carry one, so
-  the full authority key identifier is blocked behind that renderer rather than
-  behind the output format, which is the opposite of what PLAN.md said before
-  it was measured.
 - Subject alternative name covers five of nine GeneralName kinds,
   dNSName, iPAddress, rfc822Name, uniformResourceIdentifier and
   directoryName. An otherName, x400Address, ediPartyName or registeredID
@@ -638,6 +628,28 @@ This is the half of the document that matters.
   openssl actually writes is `Explicit Text: ` and then the end of the line.
   `derx` stops at the same octet, because the format is openssl's and not
   ours. Printing the whole string instead fails two assertions.
+
+  The authority key identifier is the last of them, and the only one whose
+  own label depends on what follows it. openssl names the keyIdentifier
+  `keyid` when an issuer or a serial is present and leaves it unnamed when it
+  is alone, so 29 of the 148 certificates here print as bare hex on one line
+  and 5 print three lines with `keyid:`, a `DirName:`, and `serial:`. Eight
+  fixtures cover the field combinations, since no certificate here carries
+  anything but all three, and two of the eight are about the serial: openssl
+  prints its magnitude, so the DER padding in front of Certigna's
+  `00 FE DC E3 ...` is dropped and a negative serial prints its absolute
+  value with no sign. A ninth shape, an issuer holding two GeneralNames, is
+  what established that openssl gives each its own line here where it joins
+  the same two with `, ` inside a subjectAltName: the same `i2v` output
+  through a multi-line extension method and a single-line one.
+
+  One mutation of it survives and is worth writing down rather than fixing
+  blind. Deleting the test that the third field carries the `[2]` tag changes
+  nothing anywhere, because no certificate and no fixture puts a fourth
+  element or a wrongly tagged third one in an authority key identifier, and
+  there is nothing to compare if one did: openssl's own decoder fails on such
+  a value and prints the extension's raw octets, so no rendering of it exists
+  to agree with.
 
   `privateKeyUsagePeriod` is off the names-only list too, and it is there
   because a BLOCKED note went stale. PLAN.md had it as having no fixture route

@@ -574,24 +574,43 @@ static void int_check(const uint8_t *p, size_t n) {
 		die("non-minimal INTEGER: redundant leading byte %02X", p[0]);
 }
 
-static void print_int(const uint8_t *p, size_t n) {
+/*
+ * `sep` between the octets and whether to write the sign, because openssl
+ * prints the same magnitude two ways and from the same ASN1_INTEGER. In
+ * asn1parse it is "-0200" for the two bytes FE 00; in an authority key
+ * identifier's serial it is "02:00", colon-separated and unsigned, since
+ * i2v_AUTHORITY_KEYID hands ->data to OPENSSL_buf2hexstr and that field
+ * holds the magnitude with the sign already taken off it. One body rather
+ * than two, because the leading-byte rules are the interesting part and a
+ * copy of them would be a second place to keep them right: 00 FE DC prints
+ * as FE:DC with the DER padding dropped, 00 alone prints as 00, and a
+ * negative serial prints its absolute value with no sign at all. All three
+ * measured against openssl, the first two from certificates in the trust
+ * store.
+ */
+static void put_int_mag(const uint8_t *p, size_t n, const char *sep, int sign) {
 	int_check(p, n);
 	if (!(p[0] & 0x80)) {
 		size_t s = (n > 1 && p[0] == 0) ? 1 : 0;
-		put_hex(p + s, n - s);
+		for (size_t i = s; i < n; i++)
+			printf("%s%02X", i > s ? sep : "", p[i]);
 		return;
 	}
 	size_t k = n - 1;                      /* last nonzero byte */
 	while (k > 0 && p[k] == 0) k--;
 	size_t s = 0;                          /* first nonzero magnitude byte */
 	while (s < k && p[s] == 0xff) s++;
-	putchar('-');
+	if (sign) putchar('-');
 	for (size_t i = s; i < n; i++) {
 		unsigned v = i > k ? 0u
 		           : i == k ? (0x100u - p[i]) & 0xffu
 		           : (unsigned)(uint8_t)~p[i];
-		printf("%02X", v);
+		printf("%s%02X", i > s ? sep : "", v);
 	}
+}
+
+static void print_int(const uint8_t *p, size_t n) {
+	put_int_mag(p, n, "", 1);
 }
 
 static void print_value(const uint8_t *b, const Hdr *h) {
@@ -1538,6 +1557,83 @@ static int cp_walk(Rd list, const uint8_t *b, int print) {
 	return nline;
 }
 
+/*
+ * One pass over an authorityKeyIdentifier value, either counting the lines it
+ * takes or printing them. Returns the number of lines, or 0 for a shape derx
+ * does not render, having printed nothing. Called twice, with `print` 0 and
+ * then 1, the way cp_walk() is, so a GeneralName derx cannot write declines
+ * the whole extension rather than truncating it.
+ *
+ * The layout is openssl's i2v_AUTHORITY_KEYID through X509V3_EXT_val_prn with
+ * ml set, which is one line per field at four spaces: `keyid:` and the
+ * identifier's octets, then one line per GeneralName of the issuer, then
+ * `serial:` and the serial's magnitude.
+ *
+ * The label on the first line is the part that is not guessable. openssl
+ * names the keyIdentifier "keyid" only when an issuer or a serial follows it,
+ * and leaves it unnamed when it is alone, which is why the keyid-only form
+ * that 29 of the 148 certificates here carry prints as bare hex. derx has
+ * printed that one correctly since before this decoder existed, so the new
+ * part is the label rather than the value.
+ *
+ * One line per GeneralName rather than a comma-joined list is measured, from
+ * a fixture carrying a directoryName and a dNSName in one issuer: the same
+ * i2v output is joined with ", " on a single line inside a subjectAltName,
+ * where openssl's extension method is not marked multi-line, and split over
+ * two lines here, where it is.
+ */
+static int akid_walk(Rd i, const uint8_t *b, int print) {
+	int nline = 0, haskid = 0;
+	Hdr kid = { 0, 0, 0, 0, 0, 0 };
+	if (rd_more(&i)) {
+		Hdr h = rd_peek(&i, "authorityKeyIdentifier");
+		if (h.cls == CLS_CONT && h.tag == 0 && !h.cons) {
+			kid = rd_next(&i, "keyIdentifier");
+			haskid = 1;
+			nline++;
+		}
+	}
+	if (haskid && print) {
+		ext_cont(4);
+		if (rd_more(&i)) fputs("keyid:", stdout);
+		put_colon_hex(content(&kid, b), kid.len);
+	}
+	if (rd_more(&i)) {
+		Hdr h = rd_peek(&i, "authorityKeyIdentifier");
+		if (h.cls == CLS_CONT && h.tag == 1 && h.cons) {
+			rd_next(&i, "authorityCertIssuer");
+			Rd gi = rd_in(&i, &h);
+			if (!rd_more(&gi)) return 0;
+			Rd scan = gi;
+			while (rd_more(&scan)) {
+				Hdr g = rd_next(&scan, "general name");
+				if (!gn_render(&scan, &g, 1)) return 0;
+				nline++;
+			}
+			while (print && rd_more(&gi)) {
+				Hdr g = rd_next(&gi, "general name");
+				ext_cont(4);
+				gn_put(&gi, &g);
+			}
+		}
+	}
+	if (rd_more(&i)) {
+		Hdr h = rd_next(&i, "authorityCertSerialNumber");
+		if (h.cls != CLS_CONT || h.tag != 2 || h.cons) return 0;
+		nline++;
+		if (print) {
+			ext_cont(4);
+			fputs("serial:", stdout);
+			/* X.690 8.14.4 again: the implicit tag replaced the
+			 * INTEGER's and left the content octets alone, so the
+			 * INTEGER rules apply to them unchanged. */
+			put_int_mag(content(&h, b), h.len, ":", 0);
+		}
+	}
+	rd_end(&i, "authorityKeyIdentifier");
+	return nline;
+}
+
 /* Returns 0 if this extension is one derx does not decode, in which case
  * nothing was printed. */
 static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
@@ -1653,20 +1749,17 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		return 1;
 	}
 	if (strcmp(dotted, "2.5.29.35") == 0) {        /* Authority Key Identifier */
+		/* RFC 5280 4.2.1.1: SEQUENCE of three optional fields, [0]
+		 * keyIdentifier, [1] authorityCertIssuer and [2]
+		 * authorityCertSerialNumber. Walked twice by akid_walk(),
+		 * once to count its lines and once to print them. */
 		Hdr s = rd_next(&v, "authorityKeyIdentifier");
 		expect(&s, CLS_UNIV, 16, 1, "authorityKeyIdentifier");
 		rd_end(&v, "authorityKeyIdentifier");
-		Rd i = rd_in(&v, &s);
-		if (!rd_more(&i)) return 0;
-		Hdr h = rd_next(&i, "keyIdentifier");
-		/* Only the keyIdentifier-alone form, which is what openssl
-		 * prints as bare hex. With an authorityCertIssuer or serial
-		 * present openssl prints three labelled lines instead, and
-		 * this one-line-per-extension format has nowhere to put them;
-		 * 5 of the 148 certificates on this machine are that shape. */
-		if (rd_more(&i) || h.cls != CLS_CONT || h.tag != 0 || h.cons) return 0;
-		put_colon_hex(content(&h, b), h.len);
-		return 1;
+		int n = akid_walk(rd_in(&v, &s), b, 0);
+		if (n == 0) return 0;
+		ext_inline = n == 1;
+		return akid_walk(rd_in(&v, &s), b, 1) > 0;
 	}
 	if (strcmp(dotted, "2.5.29.17") == 0) {        /* Subject Alternative Name */
 		Hdr s = rd_next(&v, "subjectAltName");

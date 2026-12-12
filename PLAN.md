@@ -862,8 +862,36 @@ pass did not reach.
       why: these three are the ones actually present in the corpus with `?` as
       their value. The format change came first because it is a change to the
       output contract and moves every extension assertion.
-- [ ] The full authority key identifier, with `authorityCertIssuer` and
+- [x] The full authority key identifier, with `authorityCertIssuer` and
       `authorityCertSerialNumber`.
+      landed: all three fields, and the five certificates in the trust store
+      that carry them now agree, so `authorityKeyIdentifier` goes from 29
+      agreements and 5 declines to 34 and 0. Three things measured rather
+      than guessed. openssl labels the keyIdentifier `keyid` only when an
+      issuer or a serial follows it, which is why the keyid-only form 29 of
+      the 148 carry prints as bare hex and why the label is the new part
+      rather than the value. It gives each GeneralName of the issuer its own
+      line, where the same `i2v` output inside a subjectAltName is joined
+      with `, ` on one, so the fixture carrying a directoryName and a dNSName
+      in one issuer is what says which of openssl's two printing modes
+      applies. And the serial is printed as a magnitude, not as its content
+      octets: `00 FE DC E3 ...` loses the DER padding, `00` alone keeps it,
+      and a negative serial prints its absolute value with no sign, which is
+      exactly what `print_int` already computed for asn1parse, so the two
+      share one body with a separator and a sign flag.
+      Eight fixtures for the field combinations, since the trust store
+      supplies only the all-three shape. Six mutations caught, one survivor
+      written down: deleting the `[2]` tag test on the third field changes
+      no output anywhere, because nothing here builds an authority key
+      identifier with a fourth element or a wrongly tagged third one, and
+      openssl's own decoder fails on such a value and prints raw octets, so
+      there is no rendering to agree with either way.
+      Both corruption sweeps moved by one input, from 728 compared to 727 and
+      372 to 371. At offset 323 of the generated RSA certificate, 00 over the
+      keyIdentifier's length leaves its twenty octets as trailing bytes of the
+      enclosing SEQUENCE; the old decoder declined without looking at them and
+      the new one reads the next field, whose header claims 26 content octets
+      with 18 available, so derx refuses. openssl's decoder fails on it too.
       why: 5 of the 148 certificates here carry one and `derx` declines all
       five. This item used to say it was cheap once the multi-line form
       existed, and that is wrong. Measured, with the form in place: all five

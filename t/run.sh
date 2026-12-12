@@ -575,6 +575,45 @@ gen ext-san-dir-raw -newkey rsa:2048 -sha256 -days 365 -subj '/CN=sandirraw' \
 sandir ext-san-dir-fit  49,78 49,78 49,78 49,78 39,78
 sandir ext-san-dir-cut  49,78 49,78 49,78 49,78 40,78
 sandir ext-san-dir-wide 49,78 49,78 49,78 49,78 10,09
+
+# ---------------------------------------------------------------------------
+# The full authority key identifier: one line per field, `keyid:` and the
+# octets, then one line per GeneralName of the authorityCertIssuer, then
+# `serial:` and the serial's magnitude. 5 of the 148 certificates here carry
+# one and derx used to print "?" for all five.
+#
+# Eight fixtures because the field combinations are where this decoder can be
+# wrong without any one certificate noticing. The trust store supplies only
+# the all-three shape, with one directoryName and a serial whose DER carries
+# a leading 00.
+#
+#   full       all three fields
+#   issuer     an issuer and nothing else, which openssl puts on one line, so
+#              the one-line form holds it and oracle_ext reads it as a value
+#   serial     a serial of 00 and nothing else: the one value whose leading
+#              zero octet is the magnitude rather than DER padding
+#   twonames   a directoryName and a dNSName in one issuer. openssl gives
+#              each its own line here and joins the same two with ", " in a
+#              subjectAltName, so this is the fixture that says which
+#              X509V3_EXT_val_prn mode applies
+#   kidserial  no issuer, which still labels the keyid
+#   dnsonly    an issuer with no serial, which also labels the keyid, and
+#              reaches the issuer with no directoryName in it
+#   negserial  FE 00, a negative serial, which openssl prints as 02:00 --
+#              the absolute value, no sign
+#   padserial  00 FE DC, where openssl drops the DER padding and prints FE:DC
+akid() { # akid NAME HEX
+	gen "$1" -newkey rsa:2048 -sha256 -days 365 -subj "/CN=$1" \
+		-addext "2.5.29.35=DER:$2"
+}
+akid ext-akid-full      30:4E:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:A1:32:A4:30:30:2E:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:0F:30:0D:06:03:55:04:0A:0C:06:45:78:20:4C:74:64:31:0E:30:0C:06:03:55:04:03:0C:05:45:78:20:43:41:82:02:05:09
+akid ext-akid-issuer    30:34:A1:32:A4:30:30:2E:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:0F:30:0D:06:03:55:04:0A:0C:06:45:78:20:4C:74:64:31:0E:30:0C:06:03:55:04:03:0C:05:45:78:20:43:41
+akid ext-akid-serial    30:03:82:01:00
+akid ext-akid-twonames  30:59:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:A1:3E:A4:30:30:2E:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:0F:30:0D:06:03:55:04:0A:0C:06:45:78:20:4C:74:64:31:0E:30:0C:06:03:55:04:03:0C:05:45:78:20:43:41:82:0A:63:61:2E:65:78:61:6D:70:6C:65:82:01:7F
+akid ext-akid-kidserial 30:1A:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:82:02:05:09
+akid ext-akid-dnsonly   30:24:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:A1:0C:82:0A:63:61:2E:65:78:61:6D:70:6C:65
+akid ext-akid-negserial 30:04:82:02:FE:00
+akid ext-akid-padserial 30:05:82:03:00:FE:DC
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -877,22 +916,23 @@ EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
 
 # Whether a decline is one anything here has named. openssl rendered the value
 # and the `ext=` form can hold it, in one line or several, so a "?" is derx
-# having no decoder for something it claims to decode. One gap is named in the
-# repository and it reaches one extension: a full authority key identifier
-# puts its issuer on a labelled line of its own, which this format can hold
-# now that the ext+= form exists, and derx still prints "?" for all five in
-# the trust store. It is recognised by what openssl printed, not by how many
-# of them arrive, and not by the extension alone: a DirName turning up in an
-# extension not named here is a disagreement until somebody looks at it.
+# having no decoder for something it claims to decode.
 #
-# subjectAltName was in this list until the slash-separated name renderer
-# landed and Izenpe.com's DirName started agreeing. The two extensions that
-# still have no renderer for a directoryName are crlDistributionPoints and
-# nameConstraints, and they need a third form again, with spaces around the
-# equals signs and a quoted value: measured, the same name renders as
-# /C=GB/O=Ex Ltd, Inc./CN=a\+b\/c in a subjectAltName and as
-# C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c" in a cRLIssuer. Neither arrives in
-# the trust store, so neither is counted here at all.
+# This list is empty. It held subjectAltName until the slash-separated name
+# renderer landed and Izenpe.com's DirName started agreeing, and
+# authorityKeyIdentifier until the issuer-and-serial form landed with it, so
+# every extension value openssl renders for any of the 148 certificates here
+# is now compared and none is declined. The function stays rather than the
+# call site losing its classification, because the next decline to arrive
+# should fail the run and be read, not be absorbed: an empty list of named
+# declines is a claim about this trust store, not a property of derx.
+#
+# Two extensions still have no renderer for a directoryName,
+# crlDistributionPoints and nameConstraints, and they need a third name form
+# again, with spaces around the equals signs and a quoted value: measured,
+# the same name renders as /C=GB/O=Ex Ltd, Inc./CN=a\+b\/c in a
+# subjectAltName and as C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c" in a
+# cRLIssuer. Neither arrives in the trust store, so neither is counted here.
 #
 # The declines used to be judged by a ceiling instead, and a ceiling is slack a
 # defect can sit in: authorityKeyIdentifier's was $ncert/10, 14 here, against 5
@@ -920,10 +960,6 @@ answered() { # answered FILE -- the extensions derx printed a value for
 : > "$T/ora.names"
 
 named_decline() { # named_decline SHORTNAME ORACLE_BLOCK
-	case $1 in
-	authorityKeyIdentifier)
-		case $2 in *DirName:*) return 0 ;; esac ;;
-	esac
 	return 1
 }
 
@@ -972,7 +1008,10 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-pc-req ext-pc-inh ext-pc-both ext-aia ext-aia1 ext-crldp \
          ext-cp ext-cpref ext-pkup-both ext-pkup-nb ext-pkup-na \
          ext-nc ext-nc6 ext-ncmin ext-san-dir ext-san-dir-raw \
-         ext-san-dir-fit ext-san-dir-cut ext-san-dir-wide pss; do
+         ext-san-dir-fit ext-san-dir-cut ext-san-dir-wide \
+         ext-akid-full ext-akid-issuer ext-akid-serial ext-akid-twonames \
+         ext-akid-kidserial ext-akid-dnsonly ext-akid-negserial \
+         ext-akid-padserial pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1804,11 +1843,11 @@ fi
 # hand:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            148        0     1.000  ncert*4/5        37
+#   basicConstraints            148        0     1.000  ncert*4/5        45
 #   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        37
-#   authorityKeyIdentifier       29        5     0.196  ncert/10         32
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        45
+#   authorityKeyIdentifier       34        0     0.230  ncert/10         40
 #   subjectAltName                3        0     0.020  1                 6
 #   inhibitAnyPolicy              0        0     0.000  0                 1
 #   policyConstraints             0        0     0.000  0                 3
@@ -1854,11 +1893,11 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=37
+fxexp_basicConstraints=45
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=37
-fxexp_authorityKeyIdentifier=32
+fxexp_subjectKeyIdentifier=45
+fxexp_authorityKeyIdentifier=40
 fxexp_subjectAltName=6
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
@@ -2363,12 +2402,12 @@ certsweep() { # certsweep NAME DIR MINCOMPARED MINEXTLINES [EXACTCMP EXACTREF]
 	fi
 }
 if [ -f "$full" ]; then
-	# 2184 extension lines is three per compared certificate, openssl req
+	# 2181 extension lines is three per compared certificate, openssl req
 	# having put basicConstraints, subjectKeyIdentifier and
 	# authorityKeyIdentifier in it. A floor rather than an equality,
 	# because how many extensions openssl generates is openssl's to
 	# change; the measured value is in the ok line either way.
-	if [ "$size" -eq 508 ]; then ecmp=728; eref=288; eext=2184
+	if [ "$size" -eq 508 ]; then ecmp=727; eref=289; eext=2181
 	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" \
 	          500 "$eext" "$ecmp" "$eref"
@@ -2386,14 +2425,28 @@ fi
 # fixed 32 bytes, so it is where openssl is most likely to refuse a key derx
 # will read -- which is the class this group exists to keep at zero.
 #
-# Measured at 316 bytes: 372 compared, 260 refused, 0 read by derx alone. The
+# Measured at 316 bytes: 371 compared, 261 refused, 0 read by derx alone. The
 # EC certificate was measured the same way by hand and gives 0 as well, and
 # is not in the suite, because 632 more inputs are another twelve seconds for
 # a branch that reads no key material at all.
+#
+# Both splits moved by one when the full authority key identifier landed, and
+# the one input is worth naming because an exact equality is only as useful
+# as the explanation of a change to it. At offset 323 of the RSA certificate,
+# 00 overwrites the length of the keyIdentifier OCTET STRING inside the
+# authority key identifier, which leaves its twenty octets as trailing bytes
+# of the enclosing SEQUENCE. The old decoder saw something after the
+# keyIdentifier and declined the value without looking at it; the new one
+# reads the next field, and the element header there claims 26 content octets
+# with 18 available, so derx refuses the certificate. openssl's own decoder
+# fails on it too and prints the extension's raw octets rather than its
+# fields, so nothing is lost by the refusal: it is the same stricter
+# direction every other expect() inside an extension decoder already takes,
+# and reading a field is what applies the DER rules to it.
 if [ -f "$T/ed25519.der" ]; then
 	mkcorrupt "$T/ed25519.der" "$T/mut-ed"
 	edsize=$(wc -c < "$T/ed25519.der")
-	if [ "$edsize" -eq 316 ]; then ecmp=372; eref=260; eext=1116
+	if [ "$edsize" -eq 316 ]; then ecmp=371; eref=261; eext=1113
 	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: an Ed25519 certificate's corruptions" "$T/mut-ed" \
 	          300 "$eext" "$ecmp" "$eref"
@@ -2887,9 +2940,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 459 ]; then
+if [ "$_ran" -ne 483 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 459" \
+	    "$_ran assertions above this line, expected 483" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
