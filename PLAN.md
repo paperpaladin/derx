@@ -839,12 +839,16 @@ pass did not reach.
       follows every distribution point, and deleting it fails three
       assertions. And openssl prints a name for reason bit 0, which the ASN.1
       calls `unused`.
-      Declined: a `cRLIssuer` and a `nameRelativeToCRLIssuer`, both of which
-      openssl renders as `DirName:C = GB, O = Example Issuer`, with spaces
-      around the equals signs. That is a third name format after RFC 2253 and
-      the slash-separated one, measured from a fixture, and nothing in the
-      trust store carries either, so the decline is a path nothing in the
-      suite reaches and the README says so.
+      Declined when this landed: a `cRLIssuer` and a
+      `nameRelativeToCRLIssuer`, both of which openssl renders with spaces
+      around the equals signs and quotes around a value that needs escaping,
+      a third name format after RFC 2253 and the slash-separated one. Both are
+      decoded now, by `put_spaced()`, together with a name constraint's
+      directoryName base and the full stops `ASN1_STRING_print` puts in place
+      of a URI's control octets. The blank-line rule in this decoder was wrong
+      until a point with a `cRLIssuer` existed to measure against: a point
+      ending in one has no blank line after it where every other point does,
+      and all 12 in the trust store are the shape that does.
       landed: `certificatePolicies`, the last of the three, so this item is
       done. 7 of the 148 carry one. Four things measured rather than guessed:
       openssl puts no blank line between policies or between qualifiers,
@@ -978,8 +982,11 @@ pass did not reach.
       syntax, so the third fixture is raw DER through `-addext
       2.5.29.30=DER:...`: openssl prints the base and nothing else for it, so
       derx reads the field and prints nothing, and deleting that read makes
-      the fixture a refusal. A subtree whose base is a directoryName declines,
-      for the same reason the full authority key identifier does.
+      the fixture a refusal. A subtree whose base is a directoryName declined
+      when this landed, and not for the reason written here: the full
+      authority key identifier wanted the slash-separated renderer, a name
+      constraint wants the spaced one, and openssl prints the two extensions
+      through different functions. It is decoded now.
       why: a BLOCKED entry is a claim with a shelf life. This one was written
       from the behaviour of one openssl argument and generalised to "there is
       nothing to generate one with", and it also asserted something about the

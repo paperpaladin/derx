@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **16,419 DER elements** compare identically, of which 9,484 come
+Currently **16,599 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -257,19 +257,19 @@ ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
 ok    cert extension values: 498 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 45
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 49
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 45
-      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 40
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 49
+      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 44
       subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 6
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 2
-      crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 1
+      crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 4
       certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
       privateKeyUsagePeriod    trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 3
-      nameConstraints          trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
+      nameConstraints          trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 4
 ok    per-extension counts: thirteen extensions, each above its own floor
 ok    every extension value derx prints has an oracle (13 of 13 extensions answered)
 ok    truncated: content short by exactly one byte
@@ -324,14 +324,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 16419, the figure this run measured
+ok    README.md: the element total is 16599, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 497 above this line, the number this file expects
-ok    elements: 6935 from the fixtures, 9484 from the trust store
+ok    assertions: 510 above this line, the number this file expects
+ok    elements: 7115 from the fixtures, 9484 from the trust store
 
-499 passed, 0 failed, 0 skipped
-16419 DER elements compared against openssl asn1parse
+512 passed, 0 failed, 0 skipped
+16599 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -640,6 +640,36 @@ This is the half of the document that matters.
   counting octets instead of escaped width passes the first two and fails the
   third.
 
+  The third renderer, `put_spaced()`, is what a directoryName becomes inside
+  a CRL distribution point or a name constraint, and openssl's choice of
+  which to use is per extension rather than per value: `i2v_GENERAL_NAME`
+  writes the slash form and `GENERAL_NAME_print` writes this one, so the same
+  name under the same attributes renders two ways and `derx` has to be told
+  which printer an extension goes through.
+
+  Its separators are `, ` between attributes and ` + ` between two attributes
+  of one relative distinguished name, with a space each side of the equals
+  sign, and the order is the encoding's. The value escaping is RFC 2253's, so
+  the character decoding is `put_dstring()`'s and a BMPString comes out as
+  UTF-8 with `\NN` for the bytes above 0x7F, which is the opposite of the
+  slash form's raw octets. What is new is `ESC_QUOTE`: where RFC 2253 would
+  write a backslash, this form puts the whole value in double quotes and
+  leaves the character alone. Measured one character at a time: `,` `+` `<`
+  `>` `;` and a leading `#` and a leading or trailing space all quote, `"`
+  and `\` are backslashed with no quotes, an octet below 0x20 or above 0x7E
+  is `\NN`, and `=` and `/` are neither. So `a",b` is `"a\",b"`, quoted for
+  the comma with the quote still backslashed inside it, and a value of `"`
+  alone is `\"` with no quotes at all.
+
+  The same two printers disagree about one other thing, which was a wrong
+  answer rather than a decline and had no input anywhere. An rfc822Name,
+  dNSName or uniformResourceIdentifier goes through `ASN1_STRING_print` in
+  `GENERAL_NAME_print`, which replaces every byte outside 0x20 to 0x7E with a
+  full stop, and `i2v_GENERAL_NAME` passes the bytes through. Measured with a
+  URI of four bytes including a tab, a DEL and `0xFF`: `URI:a.b.c.d` in a CRL
+  distribution point and the bytes themselves in a subject alternative name.
+  A fixture carries it now.
+
   Two value types are declined rather than rendered. openssl's `X509_NAME`
   template also accepts a BIT STRING and a SEQUENCE as an attribute value and
   prints their octets through the same escaping, measured: `/CN=\x07` for the
@@ -665,18 +695,28 @@ This is the half of the document that matters.
   certificates here. All 12 are one shape, a single `Full Name:` of URIs, so
   the structure comes from a generated fixture instead: two distribution
   points, the first with two names and all nine reason flags, which is what
-  established that openssl prints a name for reason bit 0 too. Two shapes are
-  declined and both are names in a form `derx` cannot write: a `cRLIssuer` and
-  a `nameRelativeToCRLIssuer`, which openssl renders as
-  `DirName:C = GB, O = Example Issuer`, spaces around the equals signs, a
-  third name format after RFC 2253 and the slash-separated one. Measured from
-  a fixture rather than guessed; nothing in the trust store carries either, so
-  that decline is a path nothing in the suite reaches.
+  established that openssl prints a name for reason bit 0 too. All three of a
+  distribution point's fields are decoded now, including the two that used to
+  decline for want of the third name renderer: a `cRLIssuer`, which openssl
+  labels `CRL Issuer:` and then prints one GeneralName per line under, and a
+  `nameRelativeToCRLIssuer`, which it labels `Relative Name:` and prints as
+  one relative distinguished name with no `DirName:` in front of it. All three
+  fields are optional, so a point carrying a `cRLIssuer` and nothing else is a
+  shape openssl prints and `derx` now reads.
 
-  The blank line is openssl's too. `openssl x509 -ext crlDistributionPoints`
-  ends in two newlines, on all 12 certificates and both generated fixtures,
-  and no other extension's `-ext` output does, so `derx` prints a bare `ext+=`
-  line after every distribution point. Removing it fails three assertions.
+  The blank line is openssl's too, and the rule for it was wrong here until a
+  point with a `cRLIssuer` existed to measure. `openssl x509 -ext
+  crlDistributionPoints` ends in two newlines on all 12 certificates in the
+  store and on the fixtures that have only a full name, which is what this
+  said: a bare `ext+=` line after every distribution point. What openssl
+  actually does is write a newline before every point except the first and
+  terminate the last name of a `Full Name:` or a `Reasons:` block with
+  another, while `GENERAL_NAMES_print` leaves the last line of a `CRL Issuer:`
+  block unterminated for the printer's own closing newline to finish. So a
+  point ending in a `CRL Issuer:` has no blank line after it and every other
+  point does. True of the 12 and false in general, which is the shape of
+  mistake a corpus of one shape produces. Printing the blank unconditionally
+  fails two fixtures and never printing it fails two others.
   `certificatePolicies` is the last of the three, 7 of the 148 certificates.
   The policy OID, a CPS qualifier and a userNotice with an explicitText are
   all in the store; two policies in one extension, two CPS qualifiers in one
@@ -747,14 +787,13 @@ This is the half of the document that matters.
   syntax for a subtree's `minimum`: with one of 1 present, openssl prints the
   base and nothing else, measured, so `derx` reads the field and prints
   nothing for it, the way it already treats an AlgorithmIdentifier's
-  parameters. A subtree whose base is a directoryName still declines, and the
-  reason is not the one given here before: it is not the renderer the
-  authority key identifier wants but the third one, with spaces around the
-  equals signs, because openssl prints a name constraint through
-  `GENERAL_NAME_print` and a subjectAltName through `i2v_GENERAL_NAME`.
-  Measured from one hand-built name put through both:
-  `/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` in a subjectAltName and
-  `C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"` in a name constraint.
+  parameters. A subtree whose base is a directoryName is decoded now, by the
+  third name renderer rather than by the one the authority key identifier
+  wanted: openssl prints a name constraint through `GENERAL_NAME_print` and a
+  subjectAltName through `i2v_GENERAL_NAME`, measured from one hand-built name
+  put through both as `/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` against
+  `C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"`. The fourth fixture is that name
+  as a permitted subtree.
   The first is one INTEGER. The second is two optional IMPLICIT SkipCerts,
   which openssl prints with a comma between them when both are there, so it
   has three shapes and a fixture each. Neither appears in `/etc/ssl/certs`, so

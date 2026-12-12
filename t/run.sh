@@ -627,6 +627,42 @@ akid ext-akid-padserial 30:05:82:03:00:FE:DC
 # third field in one.
 gen ext-akid-badtag -newkey rsa:2048 -sha256 -days 365 -subj '/CN=akidbad' \
 	-addext '2.5.29.35=DER:30:19:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:83:01:05'
+
+# ---------------------------------------------------------------------------
+# The third name form, which is what openssl prints a directoryName as inside
+# a CRL distribution point or a name constraint: `C = GB, O = "Ex, Ltd"`,
+# spaces around the equals signs and quotes instead of backslashes. None of
+# the 148 certificates here carries a directoryName in either extension, so
+# these four fixtures are the whole of its coverage.
+#
+# One name carries every escaping rule and three of the four use it: C=GB
+# unquoted, `Ex, Ltd` quoted for the comma, `a+b/c` quoted with a second
+# attribute after it in the same SET, `a"b\c` backslashed and not quoted, a
+# BMPString decoded and re-encoded with \NN, and a value with a leading and
+# trailing space quoted for them.
+ncdir() { # ncdir NAME OID HEX
+	gen "$1" -newkey rsa:2048 -sha256 -days 365 -subj "/CN=$1" \
+		-addext "$2=DER:$3"
+}
+# A name constraint whose subtree base is a directoryName, which PLAN.md and
+# the README both said declined for the reason the authority key identifier
+# did. It did not: it declined for this form, and the two are different
+# renderers.
+ncdir ext-nc-dir 2.5.29.30 30:72:A0:70:30:6E:A4:6C:30:6A:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:10:30:0E:06:03:55:04:0A:0C:07:45:78:2C:20:4C:74:64:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:0E:30:0C:06:03:55:04:03:0C:05:61:22:62:5C:63:31:0F:30:0D:06:03:55:04:03:1E:06:00:68:00:69:00:E9:31:0E:30:0C:06:03:55:04:03:0C:05:20:78:09:7A:20
+# Two distribution points. The first is a full name holding that
+# directoryName and a URI whose control octets openssl replaces with full
+# stops, which is the other place GENERAL_NAME_print differs from the printer
+# a subjectAltName goes through. The second is a cRLIssuer on its own, with no
+# distributionPoint at all, which is where openssl's trailing blank line
+# disappears: a point ending in a CRL Issuer has none.
+ncdir ext-crldp-dir 2.5.29.31 30:81:FC:30:7B:A0:79:A0:77:A4:6C:30:6A:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:10:30:0E:06:03:55:04:0A:0C:07:45:78:2C:20:4C:74:64:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:0E:30:0C:06:03:55:04:03:0C:05:61:22:62:5C:63:31:0F:30:0D:06:03:55:04:03:1E:06:00:68:00:69:00:E9:31:0E:30:0C:06:03:55:04:03:0C:05:20:78:09:7A:20:86:07:61:09:62:7F:63:FF:64:30:7D:A2:7B:A4:6C:30:6A:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:10:30:0E:06:03:55:04:0A:0C:07:45:78:2C:20:4C:74:64:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:0E:30:0C:06:03:55:04:03:0C:05:61:22:62:5C:63:31:0F:30:0D:06:03:55:04:03:1E:06:00:68:00:69:00:E9:31:0E:30:0C:06:03:55:04:03:0C:05:20:78:09:7A:20:82:0B:63:72:6C:2E:65:78:61:6D:70:6C:65
+# A nameRelativeToCRLIssuer with two attributes in it, which is what says how
+# openssl separates them: one relative distinguished name, so ` + ` and no
+# DirName: label.
+ncdir ext-crldp-rel 2.5.29.31 30:21:30:1F:A0:1D:A1:1B:30:0E:06:03:55:04:03:0C:07:43:52:4C:31:2C:20:78:30:09:06:03:55:04:0A:0C:02:45:78
+# A full name, reasons and a cRLIssuer in one point, which is the order
+# openssl prints the three in and the only shape with no blank line anywhere.
+ncdir ext-crldp-issuer 2.5.29.31 30:81:8B:30:81:88:A0:12:A0:10:86:0E:68:74:74:70:3A:2F:2F:61:2F:31:2E:63:72:6C:81:02:01:06:A2:6E:A4:6C:30:6A:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:10:30:0E:06:03:55:04:0A:0C:07:45:78:2C:20:4C:74:64:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:0E:30:0C:06:03:55:04:03:0C:05:61:22:62:5C:63:31:0F:30:0D:06:03:55:04:03:1E:06:00:68:00:69:00:E9:31:0E:30:0C:06:03:55:04:03:0C:05:20:78:09:7A:20
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1100,7 +1136,8 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-san-dir-fit ext-san-dir-cut ext-san-dir-wide \
          ext-akid-full ext-akid-issuer ext-akid-serial ext-akid-twonames \
          ext-akid-kidserial ext-akid-dnsonly ext-akid-negserial \
-         ext-akid-padserial pss; do
+         ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
+         ext-crldp-issuer pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1939,19 +1976,19 @@ fi
 # hand:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            148        0     1.000  ncert*4/5        45
+#   basicConstraints            148        0     1.000  ncert*4/5        49
 #   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        45
-#   authorityKeyIdentifier       34        0     0.230  ncert/10         40
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        49
+#   authorityKeyIdentifier       34        0     0.230  ncert/10         44
 #   subjectAltName                3        0     0.020  1                 6
 #   inhibitAnyPolicy              0        0     0.000  0                 1
 #   policyConstraints             0        0     0.000  0                 3
 #   authorityInfoAccess           1        0     0.007  0                 1
-#   crlDistributionPoints        12        0     0.081  ncert/20          1
+#   crlDistributionPoints        12        0     0.081  ncert/20          4
 #   certificatePolicies           7        0     0.047  ncert/30          2
 #   privateKeyUsagePeriod         1        0     0.007  0                 3
-#   nameConstraints               0        0     0.000  0                 3
+#   nameConstraints               0        0     0.000  0                 4
 #
 # The trust-store floors are fractions of $ncert rather than the measured
 # numbers because the check above deliberately accepts a store of as few as
@@ -1989,19 +2026,19 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=45
+fxexp_basicConstraints=49
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=45
-fxexp_authorityKeyIdentifier=40
+fxexp_subjectKeyIdentifier=49
+fxexp_authorityKeyIdentifier=44
 fxexp_subjectAltName=6
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
-fxexp_crlDistributionPoints=1
+fxexp_crlDistributionPoints=4
 fxexp_certificatePolicies=2
 fxexp_privateKeyUsagePeriod=3
-fxexp_nameConstraints=3
+fxexp_nameConstraints=4
 
 ebad=''
 # Nine, counted, not assumed. A per-extension check that iterates $EXTSN cannot
@@ -3244,9 +3281,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 498 ]; then
+if [ "$_ran" -ne 510 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 498" \
+	    "$_ran assertions above this line, expected 510" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
