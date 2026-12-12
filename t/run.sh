@@ -663,6 +663,18 @@ ncdir ext-crldp-rel 2.5.29.31 30:21:30:1F:A0:1D:A1:1B:30:0E:06:03:55:04:03:0C:07
 # A full name, reasons and a cRLIssuer in one point, which is the order
 # openssl prints the three in and the only shape with no blank line anywhere.
 ncdir ext-crldp-issuer 2.5.29.31 30:81:8B:30:81:88:A0:12:A0:10:86:0E:68:74:74:70:3A:2F:2F:61:2F:31:2E:63:72:6C:81:02:01:06:A2:6E:A4:6C:30:6A:31:0B:30:09:06:03:55:04:06:13:02:47:42:31:10:30:0E:06:03:55:04:0A:0C:07:45:78:2C:20:4C:74:64:31:18:30:0C:06:03:55:04:03:0C:05:61:2B:62:2F:63:30:08:06:03:2A:03:04:0C:01:7A:31:0E:30:0C:06:03:55:04:03:0C:05:61:22:62:5C:63:31:0F:30:0D:06:03:55:04:03:1E:06:00:68:00:69:00:E9:31:0E:30:0C:06:03:55:04:03:0C:05:20:78:09:7A:20
+# The two GeneralName kinds that are one line each, which the item in PLAN.md
+# had down as four remaining. Measured: openssl prints `X400Name:<unsupported>`
+# for an x400Address whatever is inside it, including nothing, and
+# `Registered ID:` and the OID for a registeredID -- openssl's LONG name where
+# it has one, which is i2a_ASN1_OBJECT rather than the short name an attribute
+# type gets, so 2.5.4.3 is `commonName` here and `CN` in a distinguished name.
+# Three registeredIDs in one fixture: a short-named OID, a long-named one and
+# one openssl cannot name. Both kinds render the same under either of
+# openssl's two GeneralName printers, measured in a CRL distribution point as
+# well, so one subjectAltName fixture each covers both paths.
+ncdir ext-san-rid  2.5.29.17 30:14:88:03:55:04:03:88:08:2B:06:01:05:05:07:03:01:88:03:2A:03:04
+ncdir ext-san-x400 2.5.29.17 30:14:A3:05:30:03:0C:01:78:A3:00:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1137,7 +1149,7 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-akid-full ext-akid-issuer ext-akid-serial ext-akid-twonames \
          ext-akid-kidserial ext-akid-dnsonly ext-akid-negserial \
          ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
-         ext-crldp-issuer pss; do
+         ext-crldp-issuer ext-san-rid ext-san-x400 pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1976,12 +1988,12 @@ fi
 # hand:
 #
 #   extension                 agree  decline  per cert  floor      fixtures
-#   basicConstraints            148        0     1.000  ncert*4/5        49
+#   basicConstraints            148        0     1.000  ncert*4/5        51
 #   keyUsage                    145        0     0.980  ncert*4/5         7
 #   extendedKeyUsage              0        0     0.000  0                 1
-#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        49
-#   authorityKeyIdentifier       34        0     0.230  ncert/10         44
-#   subjectAltName                3        0     0.020  1                 6
+#   subjectKeyIdentifier        147        0     0.993  ncert*4/5        51
+#   authorityKeyIdentifier       34        0     0.230  ncert/10         46
+#   subjectAltName                3        0     0.020  1                 8
 #   inhibitAnyPolicy              0        0     0.000  0                 1
 #   policyConstraints             0        0     0.000  0                 3
 #   authorityInfoAccess           1        0     0.007  0                 1
@@ -2026,12 +2038,12 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=49
+fxexp_basicConstraints=51
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=49
-fxexp_authorityKeyIdentifier=44
-fxexp_subjectAltName=6
+fxexp_subjectKeyIdentifier=51
+fxexp_authorityKeyIdentifier=46
+fxexp_subjectAltName=8
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
@@ -3281,9 +3293,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 510 ]; then
+if [ "$_ran" -ne 516 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 510" \
+	    "$_ran assertions above this line, expected 516" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

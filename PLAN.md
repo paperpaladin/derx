@@ -907,8 +907,7 @@ pass did not reach.
       shape without it to land first: `openssl req -addext
       authorityKeyIdentifier=keyid,issuer` puts the issuer in as a DirName too.
       So this item is blocked behind the next one, not behind the format.
-- [ ] The remaining four GeneralName kinds: `otherName`, `x400Address`,
-      `ediPartyName`, `registeredID`.
+- [ ] The remaining two GeneralName kinds: `otherName` and `ediPartyName`.
       landed: `directoryName`, and the renderer it needed. `put_oneline()`
       writes the slash-separated form `X509_NAME_oneline` produces, which is
       a renderer of its own rather than a flag on the RFC 2253 one: encoding
@@ -934,11 +933,31 @@ pass did not reach.
       against `C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"`. So `derx` now has
       to be told which printer renders an extension, and the two that use the
       second one still decline a directoryName.
-      remains: the four kinds above. None of them arrives in `/etc/ssl/certs`
-      and `openssl req` has no syntax for `x400Address` or `ediPartyName`, so
-      the next step is to find out what openssl prints for each, by
-      `-addext OID=DER:` if nothing else, before deciding whether there is a
-      rendering to agree with at all.
+      landed: `x400Address` and `registeredID` as well, which this item had
+      as two of four remaining. Both are one line and both were measured
+      through `-addext OID=DER:`, since `openssl req` has no syntax for
+      either. openssl prints `X400Name:<unsupported>` for an x400Address
+      whatever is inside it, including nothing, and checks only the form: a
+      primitive `[3]` fails its decoder and prints the extension's raw
+      octets, so `derx` requires the constructed form and reads no further,
+      there being nothing to agree about while openssl says nothing. A
+      registeredID is `Registered ID:` and the OID under openssl's LONG name
+      where it has one, from `i2a_ASN1_OBJECT`, which is a different column
+      of the table from the short name a relative distinguished name uses:
+      2.5.4.3 is `commonName` there and `CN` in a subject. One fixture each,
+      the registeredID one holding a short-named OID, a long-named one and
+      one openssl cannot name. Four mutations caught, one not: deleting the
+      OID decode in the scan pass changes nothing, because no fixture carries
+      a malformed arc in a registeredID and the print pass would die on it
+      anyway, one line later.
+      remains: `otherName` and `ediPartyName`, and neither is one line.
+      openssl prints `EdiPartyName:<unsupported>` but has a real template
+      behind it, so a malformed one is refused and printed as raw octets
+      rather than as the constant, which means matching it needs the
+      EDIPARTYNAME shape measured tag by tag. An otherName is a table of
+      type-ids openssl knows with a fallback that depends on the value's own
+      type: `othername: XmppAddr:user@example` for 1.3.6.1.5.5.7.8.5 and
+      `othername: 1.2.3.4:v` for one it does not know.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.
 - [x] Name constraints, private key usage period.

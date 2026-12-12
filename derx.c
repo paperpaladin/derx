@@ -1485,7 +1485,7 @@ static Hdr dirname_of(const Rd *outer, const Hdr *h, Rd *inner) {
 /*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
- * one of these too and the kinds derx can render are the same five.
+ * one of these too and the kinds derx can render are the same seven.
  *
  * gn_render() answers whether this is one of them and prints nothing, so a
  * caller can scan a whole list before printing any of it.
@@ -1497,6 +1497,16 @@ static Hdr dirname_of(const Rd *outer, const Hdr *h, Rd *inner) {
 static int gn_render(const Rd *outer, const Hdr *h) {
 	if (h->cls != CLS_CONT) return 0;
 	if (h->cons) {
+		/* [3] x400Address, which openssl prints as a constant without
+		 * looking inside it: measured, `X400Name:<unsupported>` for a
+		 * [3] holding a SEQUENCE, for one holding a NULL and for an
+		 * empty one. What it does check is the form, since a
+		 * primitive [3] fails its decoder and prints the extension's
+		 * raw octets, so derx requires the constructed form and
+		 * reads no further. There is nothing to compare about the
+		 * inside of an ORAddress while openssl says nothing about
+		 * it. */
+		if (h->tag == 3) return 1;
 		if (h->tag != 4) return 0;
 		Rd inner;
 		Hdr nh = dirname_of(outer, h, &inner);
@@ -1509,6 +1519,18 @@ static int gn_render(const Rd *outer, const Hdr *h) {
 	switch (h->tag) {
 	case 1: case 2: case 6: return 1;
 	case 7:  return h->len == 4 || h->len == 16;
+	case 8: {
+		/* [8] registeredID, an IMPLICIT OBJECT IDENTIFIER, so the
+		 * content octets are an OID's and X.690 8.14.4 applies the
+		 * same way it does to the times in a privateKeyUsagePeriod.
+		 * Decoded here as well as in gn_put() so a malformed arc
+		 * refuses before any of the list is printed. */
+		Hdr o = *h;
+		o.cls = CLS_UNIV;
+		o.tag = 6;
+		oid_len(&o, outer->b);
+		return 1;
+	}
 	default: return 0;
 	}
 }
@@ -1559,7 +1581,11 @@ static void put_dots(const uint8_t *p, size_t n) {
 static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 	const uint8_t *b = outer->b;
 	const uint8_t *p = content(h, b);
-	if (h->cons) {                  /* [4] directoryName, checked above */
+	if (h->cons) {                  /* [3] or [4], checked above */
+		if (h->tag == 3) {
+			fputs("X400Name:<unsupported>", stdout);
+			return;
+		}
 		Rd inner;
 		Hdr nh = dirname_of(outer, h, &inner);
 		fputs("DirName:", stdout);
@@ -1571,6 +1597,22 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 	case 1: fputs("email:", stdout); break;
 	case 2: fputs("DNS:", stdout);   break;
 	case 6: fputs("URI:", stdout);   break;
+	case 8: {
+		/* openssl writes this one through i2a_ASN1_OBJECT, which
+		 * names the OID where it knows it and prints the dotted form
+		 * where it does not -- and it is the LONG name, not the short
+		 * one a relative distinguished name gets: measured,
+		 * `Registered ID:commonName` for 2.5.4.3 where an attribute
+		 * type of the same OID prints as CN. */
+		Hdr o = *h;
+		o.cls = CLS_UNIV;
+		o.tag = 6;
+		char txt[oid_len(&o, b) + 1];
+		const char *d = oid_of(&o, b, txt);
+		const char *ln = oid_ln(d);
+		printf("Registered ID:%s", ln != NULL ? ln : d);
+		return;
+	}
 	default:
 		fputs("IP Address:", stdout);
 		put_ip(p, h->len);
