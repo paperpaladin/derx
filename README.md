@@ -47,7 +47,16 @@ from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
 Those are fixed inputs. `t/fuzz.py` is the same diff against inputs nobody
-chose: it mutates the corpus and runs both programs over every mutant. At the
+chose: it mutates the corpus and runs both programs over every mutant. Every
+mutant also goes through `derx cert`, which is a different reader: the nine
+fields, both name renderers and thirteen extension decoders. Nothing had ever
+handed any of that a malformed input except the two corruption sweeps, and
+neither certificate those corrupt carries a subject alternative name with a
+directoryName, an authority information access, a CRL distribution point, a
+policy or a name constraint. What that was worth is measured rather than
+argued: with a read planted one past `print_name()`'s attribute array and
+`ASAN_OPTIONS=exitcode=86`, 120 mutants through `derx parse` alone report 0
+crashed and the same 120 with `derx cert` report 74. At the
 seed and count `make test` uses, 600 mutants, around 366 of them are parsed by
 both programs and compared, and the count that reached a comparison is
 asserted, not just the count that differed. A run where every mutant was
@@ -287,9 +296,10 @@ ok    the corruption sweep inputs, diffed against asn1parse
       | OID name, 11 refused by derx alone, 113 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
 ok    differential fuzzer, 600 mutants
-      | fuzz: 366 compared and agreed, 0 mismatched, 3 differed only in an
-      | OID name, 87 refused by derx alone, 144 refused by both, 0 accepted
+      | fuzz: 364 compared and agreed, 0 mismatched, 4 differed only in an
+      | OID name, 94 refused by derx alone, 138 refused by both, 0 accepted
       | by derx alone, 0 crashed, 0 undiagnosed
+      | fuzz: 600 of them also went through `derx cert`
 ok    fuzzer: mutant i is a pure function of (seed, i)
 ok    the oracle read the stdin fixture (36 elements, 9 fields)
 ok    stdin arriving one byte at a time reads the same

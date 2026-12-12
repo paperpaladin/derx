@@ -2570,9 +2570,31 @@ fi
 # Fixed seed, no wall clock: a failure here reproduces exactly, and the
 # fuzzer writes the bytes out as well. Its scratch is its own mkdtemp, not
 # $T, so a longer run started by hand does not collide with this one.
+#
+# --cert runs `derx cert` over every mutant as well, which is a different
+# reader from `derx parse`: the nine fields, both name renderers, the two
+# time forms and thirteen extension decoders. None of that had ever been
+# handed a malformed input by anything here except the two sweeps above, and
+# neither of the certificates those corrupt carries a subjectAltName with a
+# directoryName, an authorityInfoAccess, a CRL distribution point, a policy
+# or a name constraint. This corpus is every file the suite builds, so the
+# mutants reach all of them.
+#
+# Only the two classes that need no oracle are judged, an exit above 1 and an
+# exit 1 with nothing on stderr, because the field comparison is certsweep's
+# job and duplicating it in python would be a second oracle to keep in step.
+# Measured rather than assumed: with a read planted one past print_name()'s
+# attribute array and ASAN_OPTIONS=exitcode=86, 120 mutants through `derx
+# parse` alone report 0 crashed, and the same 120 with --cert report 74. The
+# blind spot was the whole of `derx cert`.
+#
+# --min-cert is there because --cert is a flag that can go missing from this
+# line without anything noticing: the run would stay green and report one
+# fewer number.
 if command -v python3 >/dev/null 2>&1; then
 	if python3 "$ROOT/t/fuzz.py" --derx "$D" --seed 1 --count 600 \
-	     --min-compared 250 --quiet "$T"/corpus/*.der "$T"/*.der \
+	     --min-compared 250 --cert --min-cert 600 --quiet \
+	     "$T"/corpus/*.der "$T"/*.der \
 	     > "$T/fuzz.log" 2>&1; then
 		ok "differential fuzzer, 600 mutants"
 		sed 's/^/      | /' "$T/fuzz.log"

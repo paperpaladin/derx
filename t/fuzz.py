@@ -225,10 +225,12 @@ class Runner:
     # derx.c's own die() strings: this fuzzer makes most of the invocations in
     # the run, so without it the coverage check would be measuring the
     # hand-built fixtures alone.
-    def __init__(self, derx, workdir):
+    def __init__(self, derx, workdir, cert=False):
         self.derx = derx
         self.path = os.path.join(workdir, "mutant.der")
         self.calls = 0
+        self.cert = cert
+        self.certcalls = 0
         path = os.environ.get("DERX_ERRLOG")
         self.errlog = open(path, "ab") if path else None
 
@@ -237,6 +239,35 @@ class Runner:
         self.calls += 1
         with open(self.path, "wb") as f:
             f.write(data)
+        if self.cert:
+            # `derx cert` is a different reader from `derx parse`: it decodes
+            # the certificate's fields and thirteen extension values, where
+            # parse walks the generic structure and prints it. Nothing in this
+            # file ran it until now, so every one of those decoders had only
+            # ever seen a well-formed input or a single-byte corruption of one
+            # of the two certificates t/run.sh sweeps -- and neither of those
+            # two carries a subjectAltName with a directoryName in it, an
+            # authorityInfoAccess, a CRL distribution point, a policy or a
+            # name constraint. The mutants here come from the whole corpus,
+            # fixtures included, so they reach all of it.
+            #
+            # Only the two classes that need no oracle are judged: exiting
+            # above 1, and exiting 1 with nothing to say. Under the sanitizers
+            # the first is what a read past the end of the input looks like,
+            # since ASAN_OPTIONS sets exitcode=86. The field comparison
+            # against openssl is certsweep's job in t/run.sh and is not
+            # duplicated here.
+            self.certcalls += 1
+            c = subprocess.run([self.derx, "cert", self.path],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE)
+            if self.errlog is not None and c.returncode == 1 and c.stderr:
+                self.errlog.write(c.stderr)
+            if c.returncode > 1:
+                return "crash", "derx cert exited %d" % c.returncode
+            if c.returncode == 1 and not c.stderr.startswith(b"derx: "):
+                return "nodiag", ("cert exit 1 with no 'derx: ' line: %r"
+                                  % c.stderr[:80])
         d = subprocess.run([self.derx, "parse", self.path],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         o = subprocess.run(["openssl", "asn1parse", "-i", "-in", self.path,
@@ -388,6 +419,13 @@ def main():
     ap.add_argument("--min-compared", type=int, default=0,
                     help="fail the run if fewer mutants than this reached a "
                          "comparison; guards against a vacuous green")
+    ap.add_argument("--cert", action="store_true",
+                    help="run `derx cert` on every mutant as well, and fail "
+                         "on an exit above 1 or an exit 1 with no diagnostic")
+    ap.add_argument("--min-cert", type=int, default=0,
+                    help="fail the run if fewer than this many `derx cert` "
+                         "invocations were made; --cert without it is a flag "
+                         "that can be silently absent")
     ap.add_argument("--save", default=None,
                     help="directory for failing inputs (default t/fuzz-fail)")
     ap.add_argument("--shrink", type=int, default=3,
@@ -445,7 +483,7 @@ def main():
     # Per run, inside the repo: t/tmp is a fixed path the suite owns, and
     # /tmp is shared between jobs and does not survive a reboot.
     work = tempfile.mkdtemp(prefix="fuzz.", dir=here)
-    runner = Runner(args.derx, work)
+    runner = Runner(args.derx, work, cert=args.cert)
     counts = {k: 0 for k in ("agree", "mismatch", "oidgap", "refusal",
                              "rejected", "laxity", "crash", "nodiag")}
     bykind = {}
@@ -542,10 +580,17 @@ def main():
           % (counts["agree"], counts["mismatch"], counts["oidgap"],
              counts["refusal"], counts["rejected"], counts["laxity"],
              counts["crash"], counts["nodiag"]))
+    if args.cert:
+        print("fuzz: %d of them also went through `derx cert`"
+              % runner.certcalls)
 
     if counts["agree"] < args.min_compared:
         print("fuzz: only %d mutants reached a comparison, wanted %d: this "
               "run proved nothing" % (counts["agree"], args.min_compared))
+        return 1
+    if runner.certcalls < args.min_cert:
+        print("fuzz: %d `derx cert` invocations, wanted %d: the cert reader "
+              "was not exercised" % (runner.certcalls, args.min_cert))
         return 1
     return 1 if failures else 0
 
