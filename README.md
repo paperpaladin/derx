@@ -503,11 +503,12 @@ Every expected value comes from it, so without it the suite would be comparing
   and size for RSA and EC.
 - Thirteen extensions decoded: basic constraints, key usage, extended key
   usage, subject key identifier, authority key identifier,
-  subject alternative name (DNS, IP, email, URI), inhibit any policy, policy
-  constraints, authority information access, CRL distribution points
-  (a fullName of renderable GeneralNames, with the reason flags),
-  certificate policies (the CPS and userNotice qualifiers), private key usage
-  period, and name constraints. Every other extension's name
+  subject alternative name (DNS, IP, email, URI, DirName, X400Name,
+  Registered ID), inhibit any policy, policy constraints, authority
+  information access, CRL distribution points (all three of a point's fields,
+  including a cRLIssuer and a relative name), certificate policies (the CPS
+  and userNotice qualifiers), private key usage period, and name
+  constraints. Every other extension's name
   and critical flag is still printed and still checked. Only its value is not
   decoded.
 - Every component of a certificate is read as DER, including the ones `derx`
