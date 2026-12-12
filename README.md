@@ -188,7 +188,7 @@ be imitating one program's habits.
    And one certificate is one key algorithm. Everything above corrupts an RSA
    certificate, so the branch reading an `RSAPublicKey` has been through 1,016
    corruptions and the two beside it through none. An Ed25519 certificate goes
-   through the same cert sweep now, 632 inputs, 372 compared and 0 read by
+   through the same cert sweep now, 632 inputs, 370 compared and 0 read by
    `derx` alone, because openssl holds an Ed25519 key to a fixed 32 bytes and
    that is where it is likeliest to refuse a key `derx` would read. It found
    nothing, and the reason is worth keeping: a single-byte corruption cannot
@@ -420,13 +420,32 @@ every time. The suite had been flaky for the length of one commit and the
 thing that caught it was an equality rather than a floor.
 
 `make test-asan` runs the identical suite under
-`-fsanitize=address,undefined`, including all four sweeps, and both runs were
-timed at this commit: 95 seconds plain and 163 sanitized. The pair has moved
-four times, each time because a group of inputs was added rather than because
-anything got slower. 45 and 70 seconds before `derx cert` went through the
-corruption sweep, 70 and 100 after, 90 and 146 with the exhaustive sweep,
-whose 2,805 inputs are two process spawns each, and these two with the
-Ed25519 cert sweep's 632. It is not a dependency of
+`-fsanitize=address,undefined`, including all four sweeps. Both were
+re-measured at this commit and the plain one three times, because the figure
+that was here before turned out to be stale rather than moved: 157, 161 and
+171 seconds plain, and 245 sanitized.
+
+What it said before was 95 and 163, and the 95 was not a figure this session's
+work moved. The parent commit, built in a fresh `git worktree` and timed
+twice, gives 150 and 182 seconds against those three, so the suite costs the
+same either side of 53 added assertions and the pair had already drifted by
+about seventy per cent before any of them existed. This machine's spread
+between two runs of one tree is wider than the difference between the two
+trees, which is the honest reading of all five numbers and the reason for
+measuring the parent rather than subtracting.
+
+The one cost this session added that can be attributed is the fuzzer's
+`derx cert` pass, measured on its own over the same 600 mutants: 3.4 seconds
+against 3.8 on the plain build, and 11.0 against 17.9 under the sanitizers.
+Seven seconds of the 245, which is what a reader would want before taking
+`--cert` off that line.
+
+Neither target got slower from anything in this paragraph's history: the
+pair has moved five times and each move was a group of inputs being added.
+45 and 70 seconds before `derx cert` went through the corruption sweep, 70
+and 100 after, 90 and 146 with the exhaustive sweep, whose 2,805 inputs are
+two process spawns each, 95 and 163 with the Ed25519 cert sweep's 632, and
+these with everything above. `make test-asan` is not a dependency of
 `make test`, so it is a target somebody has to remember, which is why the
 figures here are re-measured rather than quoted from the last time.
 `ASAN_OPTIONS=exitcode=86` is load-bearing and not decoration. A sanitizer

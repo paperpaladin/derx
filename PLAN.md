@@ -700,8 +700,10 @@ pass did not reach.
       done: every sweep corrupts the RSA certificate, so the branch reading an
       `RSAPublicKey` had been through 1,016 corruptions and the two beside it
       through none. An Ed25519 certificate goes through `certsweep` as well
-      now: 632 inputs, exactly 372 compared, 260 refused, 0 read by derx
-      alone. Ed25519 rather than EC because openssl holds that key to a fixed
+      now: 632 inputs, exactly 370 compared, 262 refused, 0 read by derx
+      alone. Those two figures were 372 and 260 when this was written and the
+      full authority key identifier moved them, for the reason written down
+      beside the split in `t/run.sh`. Ed25519 rather than EC because openssl holds that key to a fixed
       32 bytes, which is where it is likeliest to refuse a key derx would
       read.
       It found nothing, and the reason belongs with the result: a single-byte
@@ -1037,8 +1039,21 @@ pass did not reach.
       it has a real external check, not a round trip through our own
       reader. Listed here and not above because it changes what the project is.
 - [ ] Grow the OID table from openssl's `objects.txt` at build time.
-      why: 69 hand-typed entries is the most fragile thing in the repository,
+      measured: the premise that this needs "a file that is not in this
+      repository" is true of `objects.txt`, which ships in openssl's source
+      and not in its package, and it understates what is on the machine.
+      `/usr/include/openssl/obj_mac.h` is here, from `libssl-dev`, with 1,380
+      `OBJ_` definitions, 1,353 short names and 873 long names: openssl knows
+      about thirteen hundred OID names and `derx` has 80 of them. Its `OBJ_`
+      macros give each arc relative to its parent, so producing a dotted form
+      means expanding a chain of them, which is most of the work this item
+      is. The gap is already measured from the other side as well: 3 to 5 of
+      the fuzzer's 600 mutants per run differ from `asn1parse` only in an OID
+      name `derx` prints in dotted form.
+      why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the
       names the oracle's, not mine, but it also introduces a build
       step and a file that is not in this repository, so it comes last.
+      That figure is checked against `derx.c` by the suite now rather than
+      kept by hand: it said 69 while the table held 80.

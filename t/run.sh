@@ -3097,15 +3097,15 @@ fi
 # than by a loose number match, and an extraction that matches nothing is a
 # failure rather than a pass, which is the trap the OID table reader already
 # guards against.
-rdfig() { # rdfig NAME WANT SEDEXPR
-	_got=$(sed -n "$3" "$ROOT/README.md" | tr -d ,)
+rdfig() { # rdfig NAME WANT FILE SEDEXPR
+	_got=$(sed -n "$4" "$ROOT/$3" | tr -d ,)
 	if [ -z "$_got" ]; then
-		bad "README.md: $1" \
+		bad "$3: $1" \
 		    'no figure matched the sed, so this check read nothing'
 	elif [ "$_got" != "$2" ]; then
-		bad "README.md: $1" "README.md says $_got, this run measured $2"
+		bad "$3: $1" "$3 says $_got, this run measured $2"
 	else
-		ok "README.md: $1 is $2, the figure this run measured"
+		ok "$3: $1 is $2, the figure this run measured"
 	fi
 }
 # Two of the five move with /etc/ssl/certs rather than with this tree, so they
@@ -3113,21 +3113,29 @@ rdfig() { # rdfig NAME WANT SEDEXPR
 # the corruption sweeps use for their exact splits. The element total moves
 # with it too, since 9,484 of it comes from there.
 if [ "$ncert" -eq 148 ]; then
-	rdfig 'the element total' "$elements" \
+	rdfig 'the element total' "$elements" README.md \
 	      's/^Currently \*\*\([0-9,]*\) DER elements\*\*.*/\1/p'
-	rdfig "the trust store's share of it" "$celem" \
+	rdfig "the trust store's share of it" "$celem" README.md \
 	      's/^Currently .*of which \([0-9,]*\) come$/\1/p'
-	rdfig 'the number of certificates in the trust store' "$ncert" \
+	rdfig 'the number of certificates in the trust store' "$ncert" README.md \
 	      's/^from the distinct certificates in `\/etc\/ssl\/certs`, \([0-9]*\) of them on this$/\1/p'
 else
 	skipt 'README.md: the element total' "the trust store is $ncert, not the 148 the README was written on"
 	skipt "README.md: the trust store's share of it" "the trust store is $ncert, not 148"
 	skipt 'README.md: the number of certificates in the trust store' "the trust store is $ncert, not 148"
 fi
-rdfig 'the number of refusal formats in derx.c' "$covtot" \
+rdfig 'the number of refusal formats in derx.c' "$covtot" README.md \
       's/^site\. There are \([0-9]*\) distinct ones\..*/\1/p'
-rdfig 'the number of them a run reaches' "$covreach" \
+rdfig 'the number of them a run reaches' "$covreach" README.md \
       's/^\([0-9]*\) of the [0-9]* are reached by the refusals.*/\1/p'
+
+# And the one figure in PLAN.md that a run can check. It said 69 hand-typed
+# entries against 80 rows in derx.c, which is the same staleness the README
+# had and in the file that is supposed to say what to do next: the item's
+# argument is that the table is the most fragile thing here, and the number
+# carrying that argument was eleven rows out of date.
+rdfig 'the OID table size PLAN.md argues from' "$oidn" PLAN.md \
+      's/^      why: \([0-9]*\) hand-typed entries is the most fragile.*/\1/p'
 
 # ===========================================================================
 # 12c. the run README.md quotes
@@ -3236,9 +3244,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 497 ]; then
+if [ "$_ran" -ne 498 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 497" \
+	    "$_ran assertions above this line, expected 498" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
