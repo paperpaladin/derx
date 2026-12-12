@@ -2557,6 +2557,48 @@ cli 'unknown subcommand is a usage error'  2 -- frobnicate "$T/h-base.der"
 cli 'unreadable file is not a usage error' 1 -- parse /nonexistent-derx-xyz
 cli 'unreadable file for cert'             1 -- cert  /nonexistent-derx-xyz
 
+# The usage line against the subcommands main() dispatches on. Two lists from
+# two places: the words the program advertises, read out of its own output,
+# and the words it compares argv[1] against, read out of derx.c the way the
+# OID table and the die() formats already are. A subcommand added to one and
+# not the other has no other witness than somebody reading both files, and
+# vtparse found the live version of that in its own help text, which
+# documented six of its eight options and carried a version string no code
+# read. derx's usage line is one line long, which is exactly why it is cheap
+# to check rather than cheap to believe.
+#
+# Then both directions behaviourally, because the lists agreeing says nothing
+# about the dispatch working: every advertised subcommand must do something
+# other than exit 2 on a real certificate, and a word that is in neither list
+# must exit 2. The second half is already covered by the `frobnicate` case
+# above; this one is the first half.
+"$D" 2>"$T/u.usage"
+awk '{ for (i = 1; i < NF; i++) if ($i == "derx") print $(i + 1) }' \
+    "$T/u.usage" | sort -u > "$T/u.adv"
+sed -n 's/.*strcmp(argv\[1\], "\([a-z]*\)").*/\1/p' "$ROOT/derx.c" |
+	sort -u > "$T/u.src"
+if [ ! -s "$T/u.adv" ] || [ ! -s "$T/u.src" ]; then
+	bad 'the usage line names the subcommands main() dispatches' \
+	    "advertised $(wc -l < "$T/u.adv"), dispatched $(wc -l < "$T/u.src")" \
+	    'an empty list compares clean against anything'
+elif ! cmp -s "$T/u.adv" "$T/u.src"; then
+	bad 'the usage line names the subcommands main() dispatches' \
+	    "$(diff "$T/u.src" "$T/u.adv")"
+else
+	ok "usage line: $(tr '\n' ' ' < "$T/u.adv")names the $(wc -l < "$T/u.src") subcommands main() dispatches"
+fi
+_ubad=''
+while IFS= read -r _uc; do
+	"$D" "$_uc" "$T/h-base.der" >/dev/null 2>&1
+	[ $? -ne 2 ] || _ubad="$_ubad $_uc"
+done < "$T/u.adv"
+if [ -n "$_ubad" ]; then
+	bad 'every advertised subcommand is one derx runs' \
+	    "exited 2 on a certificate derx parses:$_ubad"
+else
+	ok 'every advertised subcommand is one derx runs'
+fi
+
 # A FILE of "-" is stdin, for either subcommand. These three used to compare
 # derx's output against derx's output, read by name, which is the one thing
 # this file says nowhere else happens: a program that printed nothing on
@@ -2940,9 +2982,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 483 ]; then
+if [ "$_ran" -ne 485 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 483" \
+	    "$_ran assertions above this line, expected 485" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
