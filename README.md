@@ -323,14 +323,33 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
-ok    assertions: 491 above this line, the number this file expects
+ok    README.md: 78 quoted lines, each one this run printed
+ok    assertions: 492 above this line, the number this file expects
 ok    elements: 6935 from the fixtures, 9484 from the trust store
 
-493 passed, 0 failed, 0 skipped
+494 passed, 0 failed, 0 skipped
 16419 DER elements compared against openssl asn1parse
 ```
 
-The last eighteen lines are the suite checking itself. Fourteen of them run an
+That block is checked rather than pasted. `t/run.sh` reads it back out of
+this file and every line of it has to be a line the run printed, because each
+one was true when it was written and nothing kept it that way: the version
+line said OpenSSL 3.5.7 with 3.5.9 installed, the OID table line said 70 rows
+against 80 in `derx.c`, and both cert sweep lines were from before the
+authority key identifier decoder. Three stale figures in a block somebody had
+updated by hand twice. 78 of its 107 lines are compared; the rest are the
+`...` elisions, the fourteen continuation lines a `sed` prints beside an `ok`
+line rather than through it, the two header lines, which are facts about this
+machine and not about this tree, the four lines printed after the check runs,
+and the one refusal count that moves between runs. The reasons are in
+`t/run.sh` beside the patterns that skip them. The 107th is the check's own
+`ok` line, which cannot be looked for in a run that has not printed it yet
+and is compared against the text about to be printed, so the count inside it
+is checked and not just quoted. Watched red three ways, by
+changing a row of the per-extension table, the OID row count and the
+certificate count by one each.
+
+The last nineteen lines are the suite checking itself. Fourteen of them run an
 assertion against an input, or against a stub program, chosen to make that
 assertion fail, and require it to fail: a check that has never been seen to
 report a failure may be checking nothing, and ten of twenty mutations to

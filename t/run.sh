@@ -51,7 +51,11 @@ pass=0; fail=0; skip=0; elements=0
 # move with whatever is installed there, where the rest are built here.
 celem=0
 
-ok()    { pass=$((pass + 1)); printf 'ok    %s\n' "$1"; }
+# Every ok line is written to $T/out.lines as well as to stdout, so the
+# README check in section 12c can ask whether a line the README quotes is
+# a line this run printed. A run cannot otherwise see its own output.
+ok()    { pass=$((pass + 1)); printf 'ok    %s\n' "$1"
+          printf 'ok    %s\n' "$1" >> "$T/out.lines"; }
 bad()   { fail=$((fail + 1)); printf 'FAIL  %s\n' "$1"
           shift; [ $# -eq 0 ] || printf '%s\n' "$@" | sed 's/^/      | /'; }
 skipt() { skip=$((skip + 1)); printf 'skip  %s  (%s)\n' "$1" "$2"; }
@@ -2062,6 +2066,8 @@ $sn: $x fixture agreements, expected exactly $e"
 	# a disagreement by the loop above.
 	printf '      %-24s trust store: %3d agree (floor %d), %d declined, all named  fixtures: %d\n' \
 	    "$sn" "$a" "$amin" "$d" "$x"
+	printf '      %-24s trust store: %3d agree (floor %d), %d declined, all named  fixtures: %d\n' \
+	    "$sn" "$a" "$amin" "$d" "$x" >> "$T/out.lines"
 	[ "$a" -ge "$amin" ] || ebad="$ebad
 $sn: $a agreements over $ncert certificates, floor $amin"
 	[ "$x" -eq "$e" ] || ebad="$ebad
@@ -3084,6 +3090,92 @@ else
 fi
 
 # ===========================================================================
+# 12c. the run README.md quotes
+# ===========================================================================
+# README.md quotes a run of this file, abridged with `...` where a group of
+# assertions repeats. Every line of it was true when it was pasted and
+# nothing checked that it stayed true. Measured when this check was written:
+# the version line said OpenSSL 3.5.7 with 3.5.9 installed, the two cert
+# sweep lines were from before the authority key identifier decoder, and
+# `466 passed` had been right four commits earlier. Three of those were
+# figures somebody had updated by hand and missed.
+#
+# So each quoted line has to be a line this run printed. $T/out.lines is what
+# ok() and the per-extension table wrote; six classes of quoted line are not
+# in it and are skipped by pattern below, each for a stated reason rather than
+# because the check could not find them:
+#
+#   `...`                 the README's own elision marker
+#   oracle:, under test:  facts about the machine, not about this tree. The
+#                         openssl version is quoted so a reader knows which
+#                         one produced the run, and requiring it to match
+#                         would make the suite red on any other build.
+#   `      | ` details    printed by a sed beside the ok line rather than
+#                         through ok(), and re-wrapped in the README to fit
+#                         the page, so no verbatim match exists. Their fuzzer
+#                         figures move between runs of one tree as well: the
+#                         corpus includes the certificates openssl generated
+#                         during the run, each with a fresh key, and a
+#                         corruption of a random key byte is refused or not
+#                         depending on the bytes beside it.
+#   refusals: N logged    the same drift, in a count: 2963, 2964 and 2971
+#                         over three runs of one tree.
+#   assertions:, elements:   printed after this check runs
+#   the two closing counts   printed after this check runs, and not by ok()
+#
+# A floor on how many lines were checked, because a pattern wide enough to
+# skip everything would otherwise pass. The 107 lines of the block divide as
+# 78 checked, 14 continuation details, 5 elisions, 2 blank, 2 header, 3
+# printed after this check and 2 closing counts, plus the one refusal count
+# that drifts. The floor is 70, under the 78 by about the size of the largest
+# group a future edit might legitimately remove.
+#
+# The block's 107th line is this check's own ok line, which cannot be looked
+# for in $T/out.lines because it is printed after the comparison. It is
+# compared against the text about to be printed instead, so the count inside
+# it is checked rather than quoted: adding or removing a quoted line means
+# editing that figure in the README as well.
+awk 'start && /^```/ { exit }
+     start { print }
+     /^oracle: OpenSSL/ { start = 1; print }' "$ROOT/README.md" > "$T/rd.quoted"
+: > "$T/rd.missing"
+rdn=0
+rdself=''
+while IFS= read -r l; do
+	case $l in
+	''|'...') continue ;;
+	'oracle: '*|'under test: '*) continue ;;
+	'      | '*) continue ;;
+	'ok    refusals: '*' logged, '*) continue ;;
+	'ok    assertions: '*|'ok    elements: '*) continue ;;
+	# This check's own line, which cannot be in $T/out.lines because it
+	# is printed after the comparison that would look for it. Compared
+	# against the text about to be printed instead, so the count in it is
+	# checked rather than merely quoted.
+	'ok    README.md: '*) rdself=$l; continue ;;
+	*' passed, '*' failed, '*|*' DER elements compared against '*) continue ;;
+	esac
+	rdn=$((rdn + 1))
+	grep -Fxq -- "$l" "$T/out.lines" || printf '%s\n' "$l" >> "$T/rd.missing"
+done < "$T/rd.quoted"
+if [ "$rdn" -lt 70 ]; then
+	bad 'README.md quotes a run this file can reproduce' \
+	    "only $rdn quoted lines were checked, floor 70" \
+	    'the skip patterns above are swallowing the block'
+elif [ -s "$T/rd.missing" ]; then
+	bad 'README.md quotes a run this file can reproduce' \
+	    "$(wc -l < "$T/rd.missing") of $rdn quoted lines are not in this run:" \
+	    "$(cat "$T/rd.missing")"
+elif [ "$rdself" != "ok    README.md: $rdn quoted lines, each one this run printed" ]; then
+	bad 'README.md quotes a run this file can reproduce' \
+	    'the block does not hold this check own line, or holds a stale count:' \
+	    "  README.md: [$rdself]" \
+	    "  this run:  [ok    README.md: $rdn quoted lines, each one this run printed]"
+else
+	ok "README.md: $rdn quoted lines, each one this run printed"
+fi
+
+# ===========================================================================
 # 13. what this file itself ran
 # ===========================================================================
 # A block of assertions that stops running leaves nothing behind but a
@@ -3104,9 +3196,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 491 ]; then
+if [ "$_ran" -ne 492 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 491" \
+	    "$_ran assertions above this line, expected 492" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
