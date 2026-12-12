@@ -1619,7 +1619,27 @@ static int akid_walk(Rd i, const uint8_t *b, int print) {
 	}
 	if (rd_more(&i)) {
 		Hdr h = rd_next(&i, "authorityCertSerialNumber");
-		if (h.cls != CLS_CONT || h.tag != 2 || h.cons) return 0;
+		/* Refused rather than declined, which is the line
+		 * policyConstraints already takes with its second field. A
+		 * third element that is not the [2] serial is not an
+		 * AuthorityKeyIdentifier at all, and openssl's own decoder
+		 * fails on one and prints the extension's raw octets, so
+		 * there is no rendering of it to agree with.
+		 *
+		 * It was a decline, and that made one input's outcome depend
+		 * on a hash. Corrupting the keyIdentifier's length octet to
+		 * 00 in the certificate the corruption sweep generates leaves
+		 * its twenty octets as trailing bytes of this SEQUENCE, and
+		 * those octets are a SHA-1 of the public key, fresh every
+		 * run. If the first two happen to form a header that fits in
+		 * the remaining eighteen, derx read an element, declined, and
+		 * exited 0; otherwise it refused. Measured over twelve freshly
+		 * generated certificates: 2 exited 0 and 10 refused, so the
+		 * sweep's exact split was right five times in six. Refusing
+		 * either way makes it 12 of 12. */
+		if (h.cls != CLS_CONT || h.tag != 2 || h.cons)
+			die("authorityKeyIdentifier: expected [2] primitive at %zu",
+			    h.off);
 		nline++;
 		if (print) {
 			ext_cont(4);

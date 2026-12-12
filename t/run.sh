@@ -614,6 +614,15 @@ akid ext-akid-kidserial 30:1A:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F
 akid ext-akid-dnsonly   30:24:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:A1:0C:82:0A:63:61:2E:65:78:61:6D:70:6C:65
 akid ext-akid-negserial 30:04:82:02:FE:00
 akid ext-akid-padserial 30:05:82:03:00:FE:DC
+# And one whose third field is a [3] rather than the [2] serial, which is not
+# an authorityKeyIdentifier at all. openssl reads the certificate and prints
+# the extension's raw octets for it; derx refuses the certificate, so this is
+# a certstricter case below rather than a certexts one and is not in the loop
+# above. It exists because deleting the tag test that refuses it was a
+# mutation nothing could catch: no other input here puts a wrongly tagged
+# third field in one.
+gen ext-akid-badtag -newkey rsa:2048 -sha256 -days 365 -subj '/CN=akidbad' \
+	-addext '2.5.29.35=DER:30:19:80:14:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:83:01:05'
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1295,6 +1304,13 @@ certstricter 'cert: SEQUENCE attribute value, openssl dumps it and derx will not
 handcert "$T/h-bitval.der" 03 02 00 07
 certstricter 'cert: BIT STRING attribute value, openssl dumps it and derx will not' \
 	"$T/h-bitval.der"
+if [ -f "$T/ext-akid-badtag.der" ]; then
+	certstricter 'cert: authority key identifier with a [3] third field' \
+		"$T/ext-akid-badtag.der"
+else
+	skipt 'cert: authority key identifier with a [3] third field' \
+	      'the fixture was not generated'
+fi
 
 # ---------------------------------------------------------------------------
 # The two-digit year, and the two time encodings. RFC 5280 4.1.2.5 splits the
@@ -2402,12 +2418,12 @@ certsweep() { # certsweep NAME DIR MINCOMPARED MINEXTLINES [EXACTCMP EXACTREF]
 	fi
 }
 if [ -f "$full" ]; then
-	# 2181 extension lines is three per compared certificate, openssl req
+	# 2178 extension lines is three per compared certificate, openssl req
 	# having put basicConstraints, subjectKeyIdentifier and
 	# authorityKeyIdentifier in it. A floor rather than an equality,
 	# because how many extensions openssl generates is openssl's to
 	# change; the measured value is in the ok line either way.
-	if [ "$size" -eq 508 ]; then ecmp=727; eref=289; eext=2181
+	if [ "$size" -eq 508 ]; then ecmp=726; eref=290; eext=2178
 	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: the same corruptions through derx cert" "$T/mut" \
 	          500 "$eext" "$ecmp" "$eref"
@@ -2425,28 +2441,36 @@ fi
 # fixed 32 bytes, so it is where openssl is most likely to refuse a key derx
 # will read -- which is the class this group exists to keep at zero.
 #
-# Measured at 316 bytes: 371 compared, 261 refused, 0 read by derx alone. The
+# Measured at 316 bytes: 370 compared, 262 refused, 0 read by derx alone. The
 # EC certificate was measured the same way by hand and gives 0 as well, and
 # is not in the suite, because 632 more inputs are another twelve seconds for
 # a branch that reads no key material at all.
 #
-# Both splits moved by one when the full authority key identifier landed, and
-# the one input is worth naming because an exact equality is only as useful
-# as the explanation of a change to it. At offset 323 of the RSA certificate,
-# 00 overwrites the length of the keyIdentifier OCTET STRING inside the
-# authority key identifier, which leaves its twenty octets as trailing bytes
-# of the enclosing SEQUENCE. The old decoder saw something after the
-# keyIdentifier and declined the value without looking at it; the new one
-# reads the next field, and the element header there claims 26 content octets
-# with 18 available, so derx refuses the certificate. openssl's own decoder
-# fails on it too and prints the extension's raw octets rather than its
-# fields, so nothing is lost by the refusal: it is the same stricter
-# direction every other expect() inside an extension decoder already takes,
-# and reading a field is what applies the DER rules to it.
+# Both splits moved by two when the full authority key identifier landed, and
+# the inputs are worth naming because an exact equality is only as useful as
+# the explanation of a change to it. Corrupting the keyIdentifier's length
+# octet to 00, or its tag octet to anything, leaves octets inside the
+# authority key identifier's SEQUENCE where derx now reads a field it did not
+# read before, and the field is not the [2] serial, so derx refuses the
+# certificate. openssl's own decoder fails on both and prints the extension's
+# raw octets rather than its fields, so nothing is lost by the refusal: it is
+# the same stricter direction every other expect() inside an extension
+# decoder already takes, and reading a field is what applies the DER rules
+# to it.
+#
+# The first of those two is also why the third field is refused rather than
+# declined. The twenty octets left trailing are a SHA-1 of the public key,
+# fresh every run, and a decline meant derx exited 0 whenever the first two
+# of them happened to form an element header that fits in the remaining
+# eighteen. Measured over twelve freshly generated certificates: 2 exited 0
+# and 10 refused, so this exact split was right five runs in six and the
+# suite was flaky without saying so. With the refusal it is 12 of 12, and the
+# whole sweep's figure was then measured over five more certificates: 290
+# refused of 1016 every time.
 if [ -f "$T/ed25519.der" ]; then
 	mkcorrupt "$T/ed25519.der" "$T/mut-ed"
 	edsize=$(wc -c < "$T/ed25519.der")
-	if [ "$edsize" -eq 316 ]; then ecmp=371; eref=261; eext=1113
+	if [ "$edsize" -eq 316 ]; then ecmp=370; eref=262; eext=1110
 	else ecmp=''; eref=''; eext=1; fi
 	certsweep "cert sweep: an Ed25519 certificate's corruptions" "$T/mut-ed" \
 	          300 "$eext" "$ecmp" "$eref"
@@ -2982,9 +3006,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 485 ]; then
+if [ "$_ran" -ne 487 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 485" \
+	    "$_ran assertions above this line, expected 487" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

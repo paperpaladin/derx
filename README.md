@@ -271,8 +271,8 @@ ok    indefinite length (BER only)
 ok    constructed OCTET STRING (BER segmenting)
 ok    truncation sweep: every prefix of a certificate (508 inputs: exactly 508 refused, 0 parsed)
 ok    single-byte corruption sweep: 00 and FF at every offset (1016 inputs: exactly 124 refused, 892 parsed)
-ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 727 compared, 289 refused, 0 read by derx alone, 2181 ext lines)
-ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 371 compared, 261 refused, 0 read by derx alone, 1113 ext lines)
+ok    cert sweep: the same corruptions through derx cert (1016 inputs: exactly 726 compared, 290 refused, 0 read by derx alone, 2178 ext lines)
+ok    cert sweep: an Ed25519 certificate's corruptions (632 inputs: exactly 370 compared, 262 refused, 0 read by derx alone, 1110 ext lines)
 ok    the eleven-byte fixture the exhaustive sweep corrupts
 ok    exhaustive single-byte corruption sweep: every value, every offset
       | fuzz: 2805 single-byte corruptions of t/tmp/x11.der, 11 bytes, 256
@@ -311,13 +311,13 @@ ok    harness: sweep fails on a status above 2
 ok    harness: sweep fails on a refusal with no diagnostic
 ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
-ok    refusals: 2971 logged, each matching exactly one of 69 formats
-ok    refusals: 67 of 69 reached, the rest the written-down set
-ok    assertions: 483 above this line, the number this file expects
-ok    elements: 6819 from the fixtures, 9484 from the trust store
+ok    refusals: 2968 logged, each matching exactly one of 70 formats
+ok    refusals: 68 of 70 reached, the rest the written-down set
+ok    assertions: 487 above this line, the number this file expects
+ok    elements: 6861 from the fixtures, 9484 from the trust store
 
-485 passed, 0 failed, 0 skipped
-16303 DER elements compared against openssl asn1parse
+489 passed, 0 failed, 0 skipped
+16345 DER elements compared against openssl asn1parse
 ```
 
 The last eighteen lines are the suite checking itself. Fourteen of them run an
@@ -373,6 +373,19 @@ the `realloc` down to the file's exact size removed from `slurp()`, the whole
 suite reports `342 passed, 0 failed` and `make test-asan` reports the same,
 while `make overread` fails with `exit 0, no heap-buffer-overflow reported`.
 Both numbers were measured that way, not assumed.
+
+One flake, found and fixed in the commit that caused it, because the measured
+split above was what noticed. The authority key identifier decoder declined a
+third field that was not the `[2]` serial instead of refusing it, and the
+corruption that sets the keyIdentifier's length octet to 00 leaves twenty
+octets of SHA-1 trailing inside that SEQUENCE. Whether `derx` exited 0 or 1
+then depended on whether the first two of them formed an element header that
+fitted in the remaining eighteen. Measured over twelve freshly generated
+certificates: 2 exited 0 and 10 refused, so `exactly 727 compared` was right
+about five runs in six. Refusing either way makes it 12 of 12, and the sweep's
+own figure was re-measured over five more certificates at 290 refused of 1016
+every time. The suite had been flaky for the length of one commit and the
+thing that caught it was an equality rather than a floor.
 
 `make test-asan` runs the identical suite under
 `-fsanitize=address,undefined`, including all four sweeps, and both runs were
@@ -643,13 +656,15 @@ This is the half of the document that matters.
   the same two with `, ` inside a subjectAltName: the same `i2v` output
   through a multi-line extension method and a single-line one.
 
-  One mutation of it survives and is worth writing down rather than fixing
-  blind. Deleting the test that the third field carries the `[2]` tag changes
-  nothing anywhere, because no certificate and no fixture puts a fourth
-  element or a wrongly tagged third one in an authority key identifier, and
-  there is nothing to compare if one did: openssl's own decoder fails on such
-  a value and prints the extension's raw octets, so no rendering of it exists
-  to agree with.
+  A third field that is not the `[2]` serial is refused rather than declined,
+  which is the line `policyConstraints` already takes with its second field:
+  such a value is not an authority key identifier at all, and openssl's own
+  decoder fails on one and prints the extension's raw octets, so there is no
+  rendering of it to agree with. A generated fixture carrying a `[3]` there
+  is a `certstricter` case, openssl reading the certificate and `derx`
+  refusing it, which is what kills the mutation that deletes the tag test.
+  It was a decline until that mutation turned out to be uncatchable, and
+  the change paid twice: see the flake it fixed, below.
 
   `privateKeyUsagePeriod` is off the names-only list too, and it is there
   because a BLOCKED note went stale. PLAN.md had it as having no fixture route
