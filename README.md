@@ -27,7 +27,7 @@ harness and never by `derx`.
 
 ## The oracle
 
-`openssl` 3.5.7 decides whether `derx` read the bytes correctly. Nothing in
+`openssl` 3.5.9 decides whether `derx` read the bytes correctly. Nothing in
 `t/run.sh` is an expected value I wrote down.
 
 The main assertion is as strong as an assertion gets, because it is a diff:
@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **15,742 DER elements** compare identically, of which 9,484 come
+Currently **16,419 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -57,7 +57,7 @@ policy or a name constraint. What that was worth is measured rather than
 argued: with a read planted one past `print_name()`'s attribute array and
 `ASAN_OPTIONS=exitcode=86`, 120 mutants through `derx parse` alone report 0
 crashed and the same 120 with `derx cert` report 74. At the
-seed and count `make test` uses, 600 mutants, around 366 of them are parsed by
+seed and count `make test` uses, 600 mutants, around 377 of them are parsed by
 both programs and compared, and the count that reached a comparison is
 asserted, not just the count that differed. A run where every mutant was
 refused before parsing has compared nothing and must not report a pass.
@@ -67,7 +67,7 @@ Consecutive runs of an unchanged tree reported 372, 373 and 374 when it said
 371: the mutant stream is a pure function of the seed and of the corpus, and
 16 of the corpus files are certificates `openssl req` generated during that
 run, with a fresh key each time. Adding a fixture moves it too, since the
-corpus is every file the suite builds, which is why it reads 366 now. What is
+corpus is every file the suite builds, which is why it reads 377 now. What is
 asserted is the floor of 250, which is why the wandering does not matter; what
 was wrong was presenting the figure as fixed.
 
@@ -222,7 +222,7 @@ be imitating one program's habits.
 ### `make test`
 
 ```
-oracle: OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026)
+oracle: OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
 under test: ./derx
 
 ok    tag 0: the name openssl prints
@@ -323,11 +323,14 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
-ok    README.md: 78 quoted lines, each one this run printed
-ok    assertions: 492 above this line, the number this file expects
+ok    README.md: 80 quoted lines, each one this run printed
+ok    README.md: the element total is 16419, the figure this run measured
+...
+ok    README.md: the number of them a run reaches is 68, the figure this run measured
+ok    assertions: 497 above this line, the number this file expects
 ok    elements: 6935 from the fixtures, 9484 from the trust store
 
-494 passed, 0 failed, 0 skipped
+499 passed, 0 failed, 0 skipped
 16419 DER elements compared against openssl asn1parse
 ```
 
@@ -337,7 +340,7 @@ one was true when it was written and nothing kept it that way: the version
 line said OpenSSL 3.5.7 with 3.5.9 installed, the OID table line said 70 rows
 against 80 in `derx.c`, and both cert sweep lines were from before the
 authority key identifier decoder. Three stale figures in a block somebody had
-updated by hand twice. 78 of its 107 lines are compared; the rest are the
+updated by hand twice. 80 of its 110 lines are compared; the rest are the
 `...` elisions, the fourteen continuation lines a `sed` prints beside an `ok`
 line rather than through it, the two header lines, which are facts about this
 machine and not about this tree, the four lines printed after the check runs,
@@ -937,13 +940,13 @@ two are `derx` alone, rather than averaging them.
 ## Every refusal derx can print
 
 `derx` refuses in one way: `die()`, with a format string written at the call
-site. There are 69 distinct ones. `t/run.sh` reads them out of `derx.c`, turns
+site. There are 70 distinct ones. `t/run.sh` reads them out of `derx.c`, turns
 each into a pattern, and matches them against every refusal the run printed,
 including the ones `t/fuzz.py` provoked, which is most of them. What comes out
 is the set of error paths that compile and that no input in the suite
 executes.
 
-67 of the 69 are reached by the refusals a run provokes, about 2,965 of them.
+68 of the 70 are reached by the refusals a run provokes, about 3,415 of them.
 That figure moves a little from run to run and the exact one is in the output
 rather than here: most of those refusals come from the fuzzer, whose corpus
 holds certificates openssl generates with a fresh key each run. What does not

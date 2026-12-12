@@ -3089,6 +3089,46 @@ else
 	    "$(diff "$T/cov.want" "$T/cov.got")"
 fi
 
+# The figures README.md states in its prose, against the ones this run
+# measured. The quoted block above is checked line by line; the sentences
+# around it were not checked at all, and three of the five below were wrong
+# when this was written: the element total was 677 short, and the two refusal
+# figures were a format behind. Each is extracted by an anchored sed rather
+# than by a loose number match, and an extraction that matches nothing is a
+# failure rather than a pass, which is the trap the OID table reader already
+# guards against.
+rdfig() { # rdfig NAME WANT SEDEXPR
+	_got=$(sed -n "$3" "$ROOT/README.md" | tr -d ,)
+	if [ -z "$_got" ]; then
+		bad "README.md: $1" \
+		    'no figure matched the sed, so this check read nothing'
+	elif [ "$_got" != "$2" ]; then
+		bad "README.md: $1" "README.md says $_got, this run measured $2"
+	else
+		ok "README.md: $1 is $2, the figure this run measured"
+	fi
+}
+# Two of the five move with /etc/ssl/certs rather than with this tree, so they
+# are checked only against the store this file was written on, the same guard
+# the corruption sweeps use for their exact splits. The element total moves
+# with it too, since 9,484 of it comes from there.
+if [ "$ncert" -eq 148 ]; then
+	rdfig 'the element total' "$elements" \
+	      's/^Currently \*\*\([0-9,]*\) DER elements\*\*.*/\1/p'
+	rdfig "the trust store's share of it" "$celem" \
+	      's/^Currently .*of which \([0-9,]*\) come$/\1/p'
+	rdfig 'the number of certificates in the trust store' "$ncert" \
+	      's/^from the distinct certificates in `\/etc\/ssl\/certs`, \([0-9]*\) of them on this$/\1/p'
+else
+	skipt 'README.md: the element total' "the trust store is $ncert, not the 148 the README was written on"
+	skipt "README.md: the trust store's share of it" "the trust store is $ncert, not 148"
+	skipt 'README.md: the number of certificates in the trust store' "the trust store is $ncert, not 148"
+fi
+rdfig 'the number of refusal formats in derx.c' "$covtot" \
+      's/^site\. There are \([0-9]*\) distinct ones\..*/\1/p'
+rdfig 'the number of them a run reaches' "$covreach" \
+      's/^\([0-9]*\) of the [0-9]* are reached by the refusals.*/\1/p'
+
 # ===========================================================================
 # 12c. the run README.md quotes
 # ===========================================================================
@@ -3124,13 +3164,13 @@ fi
 #   the two closing counts   printed after this check runs, and not by ok()
 #
 # A floor on how many lines were checked, because a pattern wide enough to
-# skip everything would otherwise pass. The 107 lines of the block divide as
-# 78 checked, 14 continuation details, 5 elisions, 2 blank, 2 header, 3
+# skip everything would otherwise pass. The 110 lines of the block divide as
+# 80 checked, 14 continuation details, 6 elisions, 2 blank, 2 header, 3
 # printed after this check and 2 closing counts, plus the one refusal count
-# that drifts. The floor is 70, under the 78 by about the size of the largest
+# that drifts. The floor is 70, under the 80 by about the size of the largest
 # group a future edit might legitimately remove.
 #
-# The block's 107th line is this check's own ok line, which cannot be looked
+# The block's last line is this check's own ok line, which cannot be looked
 # for in $T/out.lines because it is printed after the comparison. It is
 # compared against the text about to be printed instead, so the count inside
 # it is checked rather than quoted: adding or removing a quoted line means
@@ -3152,7 +3192,7 @@ while IFS= read -r l; do
 	# is printed after the comparison that would look for it. Compared
 	# against the text about to be printed instead, so the count in it is
 	# checked rather than merely quoted.
-	'ok    README.md: '*) rdself=$l; continue ;;
+	'ok    README.md: '*' quoted lines, '*) rdself=$l; continue ;;
 	*' passed, '*' failed, '*|*' DER elements compared against '*) continue ;;
 	esac
 	rdn=$((rdn + 1))
@@ -3196,9 +3236,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 492 ]; then
+if [ "$_ran" -ne 497 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 492" \
+	    "$_ran assertions above this line, expected 497" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"
