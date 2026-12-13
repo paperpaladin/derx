@@ -688,6 +688,20 @@ ncdir ext-san-x400 2.5.29.17 30:14:A3:05:30:03:0C:01:78:A3:00:82:09:61:2E:65:78:
 # renders this kind the same way, measured.
 ncdir ext-san-edi   2.5.29.17 30:2D:A5:0E:A0:05:0C:03:61:73:67:A1:05:0C:03:70:74:79:A5:06:A1:04:1E:02:00:70:A5:08:A1:06:1C:04:00:00:00:70:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir ext-crldp-edi 2.5.29.31 30:28:30:26:A0:24:A0:22:A5:0E:A0:05:0C:03:61:73:67:A1:05:0C:03:70:74:79:A5:05:A1:03:14:01:71:82:09:61:2E:65:78:61:6D:70:6C:65
+# Seven ediPartyNames openssl's template refuses, one rule each, each beside a
+# dNSName so the certificate carries a subjectAltName openssl can read if it
+# wants to. These go to certextdecline rather than certexts, because openssl
+# dumps the extension's octets for them and there is no rendering to compare.
+# Without them every rule in dirstring_tag() and edi_render() is slack: the
+# positive fixtures above pass just as well with the tag set widened or the
+# field order dropped, since no input here has the wrong shape.
+ncdir edi-ia5     2.5.29.17 30:14:A5:07:A1:05:16:03:70:74:79:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-imp     2.5.29.17 30:12:A5:05:81:03:70:74:79:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-noparty 2.5.29.17 30:14:A5:07:A0:05:0C:03:61:73:67:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-bmpodd  2.5.29.17 30:14:A5:07:A1:05:1E:03:00:00:70:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-third   2.5.29.17 30:1C:A5:0F:A0:03:0C:01:61:A1:03:0C:01:70:A2:03:0C:01:78:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-empty   2.5.29.17 30:0F:A5:02:A1:00:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir edi-twostr  2.5.29.17 30:15:A5:08:A1:06:0C:01:70:0C:01:71:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1152,6 +1166,38 @@ certexts() {
 	fi
 }
 
+# certextdecline NAME FILE SHORTNAME MARK -- openssl's own decoder refuses
+# this extension's value, so `-ext` dumps the octets and there is nothing to
+# agree with. derx has to print "?" for the extension and read the rest of the
+# certificate. That is a third outcome beside certexts' agreement and
+# certstricter's refusal, and until now it had no assertion of its own: every
+# rule that only decides whether a value is renderable was therefore
+# unchecked, because relaxing one changes no output on any input here.
+#
+# MARK is the text openssl prints when it DOES render this value. Without it
+# the assertion would pass on a fixture openssl rendered perfectly well, as
+# long as derx declined it, which is a wrong answer recorded as the right one.
+certextdecline() {
+	_n=$1; _f=$2; _sn=$3; _mk=$4
+	"$D" cert "$_f" > "$T/d.all" 2>"$T/d.err"; _ds=$?; keep "$T/d.err"
+	openssl x509 -in "$_f" -inform DER -noout -ext "$_sn" \
+		> "$T/e.txt" 2>/dev/null; _os=$?
+	_name=$(sed -n '1{s/: critical$//;s/: *$//;p;}' "$T/e.txt")
+	_d=$(derx_ext "$T/d.all" "$_name")
+	if [ "$_ds" -ne 0 ]; then
+		bad "$_n" 'derx refused the certificate:' "$(cat "$T/d.err")"
+	elif [ "$_os" -ne 0 ] || [ ! -s "$T/e.txt" ]; then
+		bad "$_n" 'openssl printed nothing for this extension'
+	elif grep -Fq -- "$_mk" "$T/e.txt"; then
+		bad "$_n" 'openssl rendered the value, so this is not a decline:' \
+		    "$(cat "$T/e.txt")"
+	elif [ "$_d" != "ext=$_name:-:?" ]; then
+		bad "$_n" "want ext=$_name:-:?" "got  $_d"
+	else
+		ok "$_n"
+	fi
+}
+
 for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ec521-sha512 ed25519 longvalidity manyattrs dn-comma dn-spaces \
          dn-utf8 dn-multivalue ext-san ext-ku ext-leaf ext-inhibit \
@@ -1175,6 +1221,27 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
 	else
 		skipt "cert fields: $c"     'the fixture was not generated'
 		skipt "cert extensions: $c" 'the fixture was not generated'
+	fi
+done
+
+# The ediPartyName shapes openssl refuses, one rule each. Watched red by
+# widening dirstring_tag() to take any string tag, which makes the IA5String
+# and the odd-length BMPString render, and by dropping the end-of-SEQUENCE
+# test, which makes the third-field one render.
+for c in edi-ia5:'an IA5String partyName, which DIRECTORYSTRING excludes' \
+         edi-imp:'implicit tagging on the partyName' \
+         edi-noparty:'a nameAssigner and no partyName' \
+         edi-bmpodd:'a BMPString of odd length' \
+         edi-third:'a third field after the partyName' \
+         edi-empty:'a partyName field holding nothing' \
+         edi-twostr:'a partyName field holding two strings'; do
+	_f=${c%%:*}
+	if [ -f "$T/$_f.der" ]; then
+		certextdecline "cert extension declined: ${c#*:}" \
+			"$T/$_f.der" subjectAltName EdiPartyName
+	else
+		skipt "cert extension declined: ${c#*:}" \
+		      'the fixture was not generated'
 	fi
 done
 
@@ -2934,6 +3001,18 @@ guard 'certstricter fails when openssl refuses it too' \
 # extensions at all.
 guard 'certexts fails when no extension was compared' \
 	certexts 'probe' "$T/h-base.der"
+# certextdecline() must notice openssl rendering the value. Pointed at the
+# ediPartyName fixture openssl renders perfectly well, the MARK check is the
+# only thing between a decline and a derx that answered "?" to something the
+# oracle had an answer for.
+if [ -f "$T/ext-san-edi.der" ]; then
+	guard 'certextdecline fails when openssl rendered the value' \
+		certextdecline 'probe' "$T/ext-san-edi.der" \
+		subjectAltName EdiPartyName
+else
+	skipt 'harness: certextdecline fails when openssl rendered the value' \
+	      'the fixture was not generated'
+fi
 # sweep() the same, over a directory with nothing in it.
 mkdir -p "$T/g-empty"
 guard 'sweep fails on an empty directory' sweep 'probe' "$T/g-empty" 0 0
@@ -3307,9 +3386,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 522 ]; then
+if [ "$_ran" -ne 537 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 522" \
+	    "$_ran assertions above this line, expected 537" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

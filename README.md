@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **16,779 DER elements** compare identically, of which 9,484 come
+Currently **17,094 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -324,14 +324,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 16779, the figure this run measured
+ok    README.md: the element total is 17094, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 522 above this line, the number this file expects
-ok    elements: 7295 from the fixtures, 9484 from the trust store
+ok    assertions: 537 above this line, the number this file expects
+ok    elements: 7610 from the fixtures, 9484 from the trust store
 
-524 passed, 0 failed, 0 skipped
-16779 DER elements compared against openssl asn1parse
+539 passed, 0 failed, 0 skipped
+17094 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -623,6 +623,20 @@ This is the half of the document that matters.
   UniversalString whose length is not a multiple of four are both refused, and
   the content of a UTF8String is not checked at all, so a lone `FF FE`
   renders.
+
+  Those rules only decide whether a value is renderable, so relaxing any of
+  them changes no output on an input that is well formed, and the two
+  fixtures above pass just as well with the tag set widened or the field
+  order dropped. The suite had no assertion for that class at all: a
+  `certexts` fixture is one openssl renders and `derx` must match, a
+  `certstricter` fixture is one `derx` refuses outright, and neither covers
+  the third outcome, where openssl's own decoder refuses the value, `-ext`
+  dumps the octets and `derx` has to print `?` and read the rest of the
+  certificate. `certextdecline` is that assertion, with seven ediPartyName
+  fixtures behind it, one rule each. It takes the text openssl prints when it
+  does render the value, because without that it would pass on a fixture
+  openssl rendered perfectly well as long as `derx` declined it, which is a
+  wrong answer recorded as the right one.
 
   The one still on the list is a table of type-ids openssl knows, with a
   fallback that depends on the value's own type:
