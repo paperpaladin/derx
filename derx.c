@@ -1545,6 +1545,60 @@ static int edi_render(const Rd *outer, const Hdr *h) {
 }
 
 /*
+ * The otherName type-ids openssl has a rendering for, each with the one value
+ * type it insists on. Measured: a type-id from this table carrying any other
+ * type makes i2v_GENERAL_NAME refuse the whole extension, and makes
+ * GENERAL_NAME_print write `othername:<unsupported>`.
+ *
+ * The names are literals in openssl's printers rather than the OID's name in
+ * either column of oidtab above, which `obj_mac.h` settles: 1.3.6.1.5.5.7.8.9
+ * prints as `SmtpUTF8Mailbox` where its long name is `Smtp UTF8 Mailbox` with
+ * two spaces in it, and 1.3.6.1.4.1.311.20.2.3 prints as `UPN` where its
+ * names are `msUPN` and `Microsoft User Principal Name`.
+ */
+static const struct { const char *dotted, *name; unsigned tag; } othertab[] = {
+	{ "1.3.6.1.4.1.311.20.2.3", "UPN",             12 },
+	{ "1.3.6.1.5.5.7.8.5",      "XmppAddr",        12 },
+	{ "1.3.6.1.5.5.7.8.7",      "SRVName",         22 },
+	{ "1.3.6.1.5.5.7.8.8",      "NAIRealm",        12 },
+	{ "1.3.6.1.5.5.7.8.9",      "SmtpUTF8Mailbox", 12 },
+};
+#define NOTHER ((int)(sizeof othertab / sizeof *othertab))
+
+/*
+ * An OtherName's type-id and value, or 0 for anything openssl's template
+ * refuses: SEQUENCE { type-id OBJECT IDENTIFIER, value [0] EXPLICIT ANY }.
+ * Measured, one input each: openssl refuses a type-id with no value, an
+ * untagged value, a primitive [0] around it, a [0] holding two elements, an
+ * empty [0], a third element after it and a first element that is not an OID.
+ */
+static int on_parts(const Rd *outer, const Hdr *h, Hdr *id, Hdr *val) {
+	Rd in = rd_in(outer, h);
+	if (!rd_more(&in)) return 0;
+	*id = rd_next(&in, "otherName");
+	if (id->cls != CLS_UNIV || id->tag != 6 || id->cons) return 0;
+	if (!rd_more(&in)) return 0;
+	Hdr w = rd_next(&in, "otherName");
+	if (w.cls != CLS_CONT || w.tag != 0 || !w.cons) return 0;
+	if (rd_more(&in)) return 0;
+	Rd vi = rd_in(&in, &w);
+	if (!rd_more(&vi)) return 0;
+	*val = rd_next(&vi, "otherName");
+	return !rd_more(&vi);
+}
+
+/* The othertab row for a type-id, or -1. Decoding the OID here as well as in
+ * gn_put() is what makes a malformed arc refuse before any of the list is
+ * printed, which is what the registeredID branch below already does. */
+static int on_row(const Hdr *id, const uint8_t *b) {
+	char txt[oid_len(id, b) + 1];
+	const char *d = oid_of(id, b, txt);
+	for (int i = 0; i < NOTHER; i++)
+		if (strcmp(othertab[i].dotted, d) == 0) return i;
+	return -1;
+}
+
+/*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
  * one of these too and the kinds derx can render are the same seven.
@@ -1570,6 +1624,25 @@ static int gn_render(const Rd *outer, const Hdr *h) {
 		 * it. */
 		if (h->tag == 3) return 1;
 		if (h->tag == 5) return edi_render(outer, h);
+		if (h->tag == 0) {
+			/* [0] otherName, the table above. A type-id openssl
+			 * does not know has a fallback that the two printers
+			 * do not share, so it is not here yet. */
+			Hdr id, val;
+			if (!on_parts(outer, h, &id, &val)) return 0;
+			int r = on_row(&id, outer->b);
+			if (r < 0) return 0;
+			if (val.cls != CLS_UNIV || val.cons
+			    || val.tag != othertab[r].tag) return 0;
+			/* A NUL octet in the value is where the two printers
+			 * part as well: i2v_GENERAL_NAME refuses the whole
+			 * extension for one and GENERAL_NAME_print stops at
+			 * it, so with one rendering to print derx declines
+			 * rather than pick. A single trailing NUL is not a
+			 * tolerated case, measured: `ab 00` refuses too. */
+			return memchr(content(&val, outer->b), 0,
+			              val.len) == NULL;
+		}
 		if (h->tag != 4) return 0;
 		Rd inner;
 		Hdr nh = dirname_of(outer, h, &inner);
@@ -1651,6 +1724,23 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 		}
 		if (h->tag == 5) {
 			fputs("EdiPartyName:<unsupported>", stdout);
+			return;
+		}
+		if (h->tag == 0) {
+			/* i2v_GENERAL_NAME puts a space after the colon and
+			 * GENERAL_NAME_print does not: measured,
+			 * `othername: XmppAddr:x@e` in a subjectAltName
+			 * against `othername:XmppAddr:x@e` in a CRL
+			 * distribution point. The value is the content octets
+			 * as they stand; both printers pass a tab and a DEL
+			 * straight through, unlike the dNSName above. */
+			Hdr id, val;
+			on_parts(outer, h, &id, &val);
+			int r = on_row(&id, b);
+			fputs(dnform == DN_SLASH ? "othername: " : "othername:",
+			      stdout);
+			printf("%s:", othertab[r].name);
+			fwrite(content(&val, b), 1, val.len, stdout);
 			return;
 		}
 		Rd inner;

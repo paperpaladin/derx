@@ -702,6 +702,28 @@ ncdir edi-bmpodd  2.5.29.17 30:14:A5:07:A1:05:1E:03:00:00:70:82:09:61:2E:65:78:6
 ncdir edi-third   2.5.29.17 30:1C:A5:0F:A0:03:0C:01:61:A1:03:0C:01:70:A2:03:0C:01:78:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir edi-empty   2.5.29.17 30:0F:A5:02:A1:00:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir edi-twostr  2.5.29.17 30:15:A5:08:A1:06:0C:01:70:0C:01:71:82:09:61:2E:65:78:61:6D:70:6C:65
+# otherName, for the five type-ids openssl has a rendering for. All five are
+# in the first fixture, in the order openssl's own table has them, each with
+# the value type it insists on: a UTF8String for UPN, XmppAddr, NAIRealm and
+# SmtpUTF8Mailbox and an IA5String for SRVName. The last value is non-ASCII,
+# since both printers pass the content octets through untouched.
+#
+# The second fixture is the same thing through GENERAL_NAME_print, which is
+# the one place these two printers differ about this kind: measured,
+# `othername: XmppAddr:x@e` in a subjectAltName against
+# `othername:XmppAddr:x@e` in a CRL distribution point, one space.
+ncdir ext-san-oth   2.5.29.17 30:6E:A0:13:06:0A:2B:06:01:04:01:82:37:14:02:03:A0:05:0C:03:75:40:65:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:78:40:65:A0:12:06:08:2B:06:01:05:05:07:08:07:A0:06:16:04:5F:73:2E:65:A0:11:06:08:2B:06:01:05:05:07:08:08:A0:05:0C:03:6E:2E:65:A0:12:06:08:2B:06:01:05:05:07:08:09:A0:06:0C:04:6D:40:C3:A9:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir ext-crldp-oth 2.5.29.31 30:38:30:36:A0:34:A0:32:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:78:40:65:A0:12:06:08:2B:06:01:05:05:07:08:07:A0:06:16:04:5F:73:2E:65:82:09:61:2E:65:78:61:6D:70:6C:65
+# And the three inputs that say the value is checked against the type-id
+# rather than taken as it comes. An XmppAddr whose value is an IA5String is
+# refused by openssl outright; one with a NUL octet in it is where the two
+# printers part, i2v_GENERAL_NAME refusing the extension where
+# GENERAL_NAME_print stops at the NUL, so derx declines rather than pick. A
+# single trailing NUL is refused too, which is worth its own input: openssl's
+# x509v3_add_len_value tolerates one and the path these take does not.
+ncdir oth-badtype 2.5.29.17 30:1C:A0:0F:06:08:2B:06:01:05:05:07:08:05:A0:03:16:01:76:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-nul     2.5.29.17 30:1E:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:61:00:62:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-tnul    2.5.29.17 30:1E:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:61:62:00:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1209,7 +1231,7 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-akid-kidserial ext-akid-dnsonly ext-akid-negserial \
          ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
          ext-crldp-issuer ext-san-rid ext-san-x400 ext-san-edi \
-         ext-crldp-edi pss; do
+         ext-crldp-edi ext-san-oth ext-crldp-oth pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -1239,6 +1261,22 @@ for c in edi-ia5:'an IA5String partyName, which DIRECTORYSTRING excludes' \
 	if [ -f "$T/$_f.der" ]; then
 		certextdecline "cert extension declined: ${c#*:}" \
 			"$T/$_f.der" subjectAltName EdiPartyName
+	else
+		skipt "cert extension declined: ${c#*:}" \
+		      'the fixture was not generated'
+	fi
+done
+
+# The same for otherName, where the rule being pinned is that the value's type
+# is checked against the type-id instead of being taken as it arrives. The
+# mark is different because the rendering openssl would have produced is.
+for c in oth-badtype:'an XmppAddr whose value is an IA5String' \
+         oth-nul:'an XmppAddr value with a NUL octet in it' \
+         oth-tnul:'an XmppAddr value ending in a NUL octet'; do
+	_f=${c%%:*}
+	if [ -f "$T/$_f.der" ]; then
+		certextdecline "cert extension declined: ${c#*:}" \
+			"$T/$_f.der" subjectAltName othername
 	else
 		skipt "cert extension declined: ${c#*:}" \
 		      'the fixture was not generated'
@@ -2119,16 +2157,16 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=53
+fxexp_basicConstraints=55
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=53
-fxexp_authorityKeyIdentifier=48
-fxexp_subjectAltName=9
+fxexp_subjectKeyIdentifier=55
+fxexp_authorityKeyIdentifier=50
+fxexp_subjectAltName=10
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
-fxexp_crlDistributionPoints=5
+fxexp_crlDistributionPoints=6
 fxexp_certificatePolicies=2
 fxexp_privateKeyUsagePeriod=3
 fxexp_nameConstraints=4
@@ -3386,9 +3424,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 537 ]; then
+if [ "$_ran" -ne 549 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 537" \
+	    "$_ran assertions above this line, expected 549" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

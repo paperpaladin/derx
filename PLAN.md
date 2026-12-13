@@ -963,10 +963,26 @@ pass did not reach.
       both refused, and no check at all on a UTF8String's content. Both of
       openssl's GeneralName printers write the same constant for it, so this
       kind needed no new renderer, only the shape.
-      remains: `otherName`, a table of type-ids openssl knows with a fallback
-      that depends on the value's own type:
-      `othername: XmppAddr:user@example` for 1.3.6.1.5.5.7.8.5 and
-      `othername: 1.2.3.4:v` for one it does not know.
+      landed: `otherName` for the five type-ids openssl has a rendering for,
+      UPN, XmppAddr, SRVName, NAIRealm and SmtpUTF8Mailbox. The table carries
+      a value type as well as a name, because openssl checks the two against
+      each other: the first four insist on a UTF8String and SRVName on an
+      IA5String, and a type-id from the table carrying anything else makes
+      openssl refuse the extension. The names are literals in openssl's
+      printers rather than the OID's name in either column, which obj_mac.h
+      settles: 1.3.6.1.5.5.7.8.9 prints as SmtpUTF8Mailbox where its long
+      name is "Smtp UTF8 Mailbox", and 1.3.6.1.4.1.311.20.2.3 prints as UPN
+      where its names are msUPN and "Microsoft User Principal Name".
+      remains: the type-id openssl does not know, whose fallback is a
+      rendering under one printer and a constant under the other:
+      `othername: 1.2.3.4:v` for a UTF8String or an IA5String value in a
+      subjectAltName, `othername: 1.2.3.4:<unsupported>` for any other type
+      there, and `othername:<unsupported>` for all of them in a CRL
+      distribution point. That is the first GeneralName kind whose
+      RENDERABILITY differs between the two printers, so `gn_render()` has to
+      learn the `dnform` argument `gn_put()` already takes. A NUL octet in a
+      known type-id's value is the same shape and declines for the same
+      reason: i2v refuses the extension, GENERAL_NAME_print stops at the NUL.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.
 - [x] Name constraints, private key usage period.
