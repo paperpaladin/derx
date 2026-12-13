@@ -724,6 +724,19 @@ ncdir ext-crldp-oth 2.5.29.31 30:38:30:36:A0:34:A0:32:A0:11:06:08:2B:06:01:05:05
 ncdir oth-badtype 2.5.29.17 30:1C:A0:0F:06:08:2B:06:01:05:05:07:08:05:A0:03:16:01:76:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir oth-nul     2.5.29.17 30:1E:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:61:00:62:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir oth-tnul    2.5.29.17 30:1E:A0:11:06:08:2B:06:01:05:05:07:08:05:A0:05:0C:03:61:62:00:82:09:61:2E:65:78:61:6D:70:6C:65
+# And eight shapes openssl's OTHERNAME template refuses, one test in
+# on_parts() each. These were not guessed at: dropping the constructed test on
+# the value's [0] wrapper left the suite at 551 passed, 0 failed with the five
+# fixtures above in place, because nothing here carried a primitive one. Every
+# test in that function was slack the same way.
+ncdir oth-noval   2.5.29.17 30:17:A0:0A:06:08:2B:06:01:05:05:07:08:05:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-bareval 2.5.29.17 30:1A:A0:0D:06:08:2B:06:01:05:05:07:08:05:0C:01:76:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-prim0   2.5.29.17 30:1A:A0:0D:06:08:2B:06:01:05:05:07:08:05:80:01:76:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-twoval  2.5.29.17 30:1F:A0:12:06:08:2B:06:01:05:05:07:08:05:A0:06:0C:01:76:0C:01:77:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-noval0  2.5.29.17 30:19:A0:0C:06:08:2B:06:01:05:05:07:08:05:A0:00:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-extra   2.5.29.17 30:1F:A0:12:06:08:2B:06:01:05:05:07:08:05:A0:03:0C:01:76:0C:01:78:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-noid    2.5.29.17 30:15:A0:08:0C:01:78:A0:03:0C:01:76:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir oth-prim    2.5.29.17 30:0F:80:02:76:76:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1272,7 +1285,15 @@ done
 # mark is different because the rendering openssl would have produced is.
 for c in oth-badtype:'an XmppAddr whose value is an IA5String' \
          oth-nul:'an XmppAddr value with a NUL octet in it' \
-         oth-tnul:'an XmppAddr value ending in a NUL octet'; do
+         oth-tnul:'an XmppAddr value ending in a NUL octet' \
+         oth-noval:'a type-id with no value after it' \
+         oth-bareval:'a value with no [0] around it' \
+         oth-prim0:'a primitive [0] around the value' \
+         oth-twoval:'a [0] holding two values' \
+         oth-noval0:'a [0] holding nothing' \
+         oth-extra:'a third element after the value' \
+         oth-noid:'a first element that is not an OID' \
+         oth-prim:'a primitive [0] GeneralName'; do
 	_f=${c%%:*}
 	if [ -f "$T/$_f.der" ]; then
 		certextdecline "cert extension declined: ${c#*:}" \
@@ -3424,9 +3445,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 549 ]; then
+if [ "$_ran" -ne 565 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 549" \
+	    "$_ran assertions above this line, expected 565" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **17,319 DER elements** compare identically, of which 9,484 come
+Currently **17,679 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -324,14 +324,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 17319, the figure this run measured
+ok    README.md: the element total is 17679, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 549 above this line, the number this file expects
-ok    elements: 7835 from the fixtures, 9484 from the trust store
+ok    assertions: 565 above this line, the number this file expects
+ok    elements: 8195 from the fixtures, 9484 from the trust store
 
-551 passed, 0 failed, 0 skipped
-17319 DER elements compared against openssl asn1parse
+567 passed, 0 failed, 0 skipped
+17679 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -635,8 +635,8 @@ This is the half of the document that matters.
   the third outcome, where openssl's own decoder refuses the value, `-ext`
   dumps the octets and `derx` has to print `?` and read the rest of the
   certificate. `certextdecline` is that assertion, with seven ediPartyName
-  fixtures behind it, one rule each, and three more for the otherName value
-  check described below. It takes the text openssl prints when it
+  fixtures behind it, one rule each, and eleven more for otherName, three
+  for the value check described below and eight for the shape under it. It takes the text openssl prints when it
   does render the value, because without that it would pass on a fixture
   openssl rendered perfectly well as long as `derx` declined it, which is a
   wrong answer recorded as the right one.
@@ -656,6 +656,13 @@ This is the half of the document that matters.
   whole extension and `GENERAL_NAME_print` stops at the NUL and prints what
   came before it. A single trailing NUL is refused as well, so openssl's
   tolerance of one in `x509v3_add_len_value` is not on this path.
+
+  The shape around it is `SEQUENCE { type-id OBJECT IDENTIFIER,
+  value [0] EXPLICIT ANY }`, with eight fixtures for the eight ways openssl's
+  template refuses one. Those eight are there because the tests that read the
+  shape were measured to be slack rather than assumed to be covered: dropping
+  the constructed test on the value's `[0]` wrapper left the suite at
+  `551 passed, 0 failed`, since nothing here carried a primitive one.
 
   What is left is the type-id openssl does not know, whose fallback is a
   rendering under one printer and a constant under the other:
