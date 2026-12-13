@@ -1624,7 +1624,8 @@ static int on_row(const Hdr *id, const uint8_t *b) {
 /*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
- * one of these too and the kinds derx can render are the same seven.
+ * one of these too and the kinds derx can render are the same nine, with the
+ * one gap inside an otherName described below.
  *
  * gn_render() answers whether this is one of them and prints nothing, so a
  * caller can scan a whole list before printing any of it.
@@ -1666,7 +1667,13 @@ static int gn_render(const Rd *outer, const Hdr *h, int dnform) {
 			 * know carrying the wrong value type, and for one
 			 * carrying a NUL. */
 			if (dnform == DN_SPACED) return 1;
-			if (r < 0) return 0;      /* i2v's fallback, not yet */
+			/* i2v_GENERAL_NAME's own fallback names the type-id
+			 * and then either prints the value or says
+			 * <unsupported>, so there is always a rendering. The
+			 * name is openssl's long one where it has one, so
+			 * this inherits the gap in the OID table exactly as
+			 * a registeredID does. */
+			if (r < 0) return 1;
 			if (val.cls != CLS_UNIV || val.cons
 			    || val.tag != othertab[r].tag) return 0;
 			/* i2v_GENERAL_NAME refuses the whole extension for a
@@ -1765,10 +1772,39 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 			int r = on_row(&id, b);
 			int known = r >= 0 && val.cls == CLS_UNIV && !val.cons
 			            && val.tag == othertab[r].tag;
-			if (!known) {
-				/* DN_SPACED only: gn_render() declines this
-				 * under the other printer. */
+			if (!known && dnform == DN_SPACED) {
 				fputs("othername:<unsupported>", stdout);
+				return;
+			}
+			if (r < 0) {
+				/* i2v_GENERAL_NAME's fallback. The type-id
+				 * comes out under openssl's LONG name where
+				 * it has one, measured: 2.5.4.6 is
+				 * `countryName` and 2.5.29.17 is
+				 * `X509v3 Subject Alternative Name`, the same
+				 * column i2a_ASN1_OBJECT uses for a
+				 * registeredID. Then the value, but only for
+				 * an IA5String or a UTF8String with no NUL
+				 * octet in it; a PrintableString, an INTEGER
+				 * and a UTF8String carrying a NUL all print
+				 * the constant instead, measured one input
+				 * each. An empty string is not one of those
+				 * and prints as nothing.
+				 *
+				 * gn_render() declines a type-id that IS in
+				 * the table carrying the wrong value type, so
+				 * only r < 0 reaches here under DN_SLASH. */
+				char txt[oid_len(&id, b) + 1];
+				const char *d = oid_of(&id, b, txt);
+				const char *ln = oid_ln(d);
+				const uint8_t *q = content(&val, b);
+				printf("othername: %s:", ln != NULL ? ln : d);
+				if (val.cls == CLS_UNIV && !val.cons
+				    && (val.tag == 12 || val.tag == 22)
+				    && memchr(q, 0, val.len) == NULL)
+					fwrite(q, 1, val.len, stdout);
+				else
+					fputs("<unsupported>", stdout);
 				return;
 			}
 			fputs(dnform == DN_SLASH ? "othername: " : "othername:",

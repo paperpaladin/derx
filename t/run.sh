@@ -755,6 +755,21 @@ ncdir oth-prim    2.5.29.17 30:0F:80:02:76:76:82:09:61:2E:65:78:61:6D:70:6C:65
 # both reached.
 ncdir ext-crldp-othfb 2.5.29.31 30:4F:30:4D:A0:4B:A0:49:A0:0A:06:03:2A:03:04:A0:03:0C:01:76:A0:0F:06:08:2B:06:01:05:05:07:08:05:A0:03:16:01:76:A0:13:06:08:2B:06:01:05:05:07:08:05:A0:07:0C:05:61:62:00:63:64:A0:0A:06:03:2A:03:04:A0:03:02:01:2A:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir ext-nc-othfb    2.5.29.30 30:48:A0:25:30:0C:A0:0A:06:03:2A:03:04:A0:03:0C:01:76:30:15:A0:13:06:08:2B:06:01:05:05:07:08:05:A0:07:0C:05:61:62:00:63:64:A1:1F:30:11:A0:0F:06:08:2B:06:01:05:05:07:08:05:A0:03:16:01:77:30:0A:82:08:2E:65:78:61:6D:70:6C:65
+# i2v_GENERAL_NAME's own fallback, which is the other half of the same split:
+# it names the type-id under openssl's LONG name where it has one and then
+# either prints the value or writes the constant. Eight otherNames in one
+# fixture: an unknown type-id with a UTF8String and with an IA5String, which
+# are the two types it prints; with a PrintableString and with an INTEGER,
+# which are not; with an empty IA5String, which prints as nothing rather than
+# as the constant; with a value holding a tab and a DEL, which both printers
+# pass through untouched; then 2.5.4.6 and 2.5.29.17, two type-ids openssl
+# names, which is what says the long-name column is the one in use.
+#
+# The second fixture is a NUL octet in a fallback value. It is the constant
+# there and a refused extension under the five known type-ids, so one rule
+# does not carry over to the other and both need an input.
+ncdir ext-san-othfb  2.5.29.17 30:72:A0:0C:06:03:2A:03:04:A0:05:0C:03:75:40:65:A0:0B:06:03:2A:03:04:A0:04:16:02:69:35:A0:0A:06:03:2A:03:04:A0:03:13:01:70:A0:0A:06:03:2A:03:04:A0:03:02:01:2A:A0:09:06:03:2A:03:04:A0:02:16:00:A0:0E:06:03:2A:03:04:A0:07:0C:05:61:09:62:7F:63:A0:0B:06:03:55:04:06:A0:04:0C:02:47:42:A0:0A:06:03:55:1D:11:A0:03:16:01:7A:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir ext-san-othnul 2.5.29.17 30:19:A0:0C:06:03:2A:03:04:A0:05:0C:03:61:00:62:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1263,7 +1278,7 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
          ext-crldp-issuer ext-san-rid ext-san-x400 ext-san-edi \
          ext-crldp-edi ext-san-oth ext-crldp-oth ext-crldp-othfb \
-         ext-nc-othfb pss; do
+         ext-nc-othfb ext-san-othfb ext-san-othnul pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -2197,12 +2212,12 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=57
+fxexp_basicConstraints=59
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=57
-fxexp_authorityKeyIdentifier=52
-fxexp_subjectAltName=10
+fxexp_subjectKeyIdentifier=59
+fxexp_authorityKeyIdentifier=54
+fxexp_subjectAltName=12
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
@@ -3464,9 +3479,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 571 ]; then
+if [ "$_ran" -ne 577 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 571" \
+	    "$_ran assertions above this line, expected 577" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

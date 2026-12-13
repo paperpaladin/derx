@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **17,769 DER elements** compare identically, of which 9,484 come
+Currently **17,859 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -257,12 +257,12 @@ ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
 ok    cert extension values: 498 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 57
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 59
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 57
-      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 52
-      subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 10
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 59
+      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 54
+      subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 12
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 2
@@ -324,14 +324,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 17769, the figure this run measured
+ok    README.md: the element total is 17859, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 571 above this line, the number this file expects
-ok    elements: 8285 from the fixtures, 9484 from the trust store
+ok    assertions: 577 above this line, the number this file expects
+ok    elements: 8375 from the fixtures, 9484 from the trust store
 
-573 passed, 0 failed, 0 skipped
-17769 DER elements compared against openssl asn1parse
+579 passed, 0 failed, 0 skipped
+17859 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -681,10 +681,21 @@ This is the half of the document that matters.
   first NUL octet, the same rule a DisplayText's text follows, so `ab 00 cd`
   prints as `othername:XmppAddr:ab`.
 
-  What is left is `i2v_GENERAL_NAME`'s own fallback,
-  `othername: 1.2.3.4:v` for a UTF8String or an IA5String value and
-  `othername: 1.2.3.4:<unsupported>` for any other type, which a
-  subjectAltName with an unknown type-id still declines.
+  `i2v_GENERAL_NAME`'s own fallback is the other half of that split. It names
+  the type-id under openssl's long name where it has one, measured: 2.5.4.6 is
+  `countryName` and 2.5.29.17 is `X509v3 Subject Alternative Name`, the same
+  column `i2a_ASN1_OBJECT` uses for a registeredID. Then it prints the value,
+  but only for an IA5String or a UTF8String with no NUL octet in it: a
+  PrintableString, an INTEGER and a value carrying a NUL all get
+  `<unsupported>`, where an empty IA5String prints as nothing.
+
+  Naming the type-id puts this on the OID table, which has 80 rows against
+  about 1,350 names openssl knows, so an otherName whose type-id openssl names
+  and `derx` does not is a wrong answer and not a decline, exactly as it is
+  for a registeredID. Nothing in `/etc/ssl/certs` carries an otherName at all
+  and nothing the fuzzer can reach builds one, so no input here is affected,
+  but the gap is real and it is the gap the OID table item in PLAN.md is
+  about.
 
   A decline is not a refusal. `derx` still parses the file, still
   prints the extension's name and critical flag, and still agrees with openssl
