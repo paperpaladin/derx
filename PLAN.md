@@ -907,7 +907,7 @@ pass did not reach.
       shape without it to land first: `openssl req -addext
       authorityKeyIdentifier=keyid,issuer` puts the issuer in as a DirName too.
       So this item is blocked behind the next one, not behind the format.
-- [ ] The remaining two GeneralName kinds: `otherName` and `ediPartyName`.
+- [x] The remaining two GeneralName kinds: `otherName` and `ediPartyName`.
       landed: `directoryName`, and the renderer it needed. `put_oneline()`
       writes the slash-separated form `X509_NAME_oneline` produces, which is
       a renderer of its own rather than a flag on the RFC 2253 one: encoding
@@ -973,16 +973,33 @@ pass did not reach.
       settles: 1.3.6.1.5.5.7.8.9 prints as SmtpUTF8Mailbox where its long
       name is "Smtp UTF8 Mailbox", and 1.3.6.1.4.1.311.20.2.3 prints as UPN
       where its names are msUPN and "Microsoft User Principal Name".
-      remains: the type-id openssl does not know, whose fallback is a
-      rendering under one printer and a constant under the other:
-      `othername: 1.2.3.4:v` for a UTF8String or an IA5String value in a
-      subjectAltName, `othername: 1.2.3.4:<unsupported>` for any other type
-      there, and `othername:<unsupported>` for all of them in a CRL
-      distribution point. That is the first GeneralName kind whose
-      RENDERABILITY differs between the two printers, so `gn_render()` has to
-      learn the `dnform` argument `gn_put()` already takes. A NUL octet in a
-      known type-id's value is the same shape and declines for the same
-      reason: i2v refuses the extension, GENERAL_NAME_print stops at the NUL.
+      landed: the fallback for a type-id openssl does not know, which is where
+      this item stopped being about a kind and became about the two printers.
+      It is the first GeneralName kind whose RENDERABILITY differs between
+      them, not just its spelling, so `gn_render()` now takes the `dnform`
+      argument `gn_put()` already had. GENERAL_NAME_print writes
+      `othername:<unsupported>` for every OtherName its template accepts and
+      does not recognise, so an unknown type-id, a known one carrying the
+      wrong value type and a known one carrying a NUL are all renderable
+      there and two of the three are a refused extension under
+      i2v_GENERAL_NAME. i2v's own fallback names the type-id under openssl's
+      LONG name and then prints the value for an IA5String or a UTF8String
+      with no NUL in it and `<unsupported>` for anything else, where an empty
+      IA5String prints as nothing. A NUL is the one value both printers
+      render and disagree about: GENERAL_NAME_print stops at it, through the
+      same BIO_printf a DisplayText goes through, so `ab 00 cd` prints as
+      `othername:XmppAddr:ab`.
+      Naming the type-id puts an otherName on the OID table, so a type-id
+      openssl names and derx does not is a wrong answer here rather than a
+      decline, the same exposure a registeredID has. No input in the suite
+      reaches it and the item below is what closes it.
+      Eighteen inputs openssl refuses go through a new assertion,
+      `certextdecline`, which is the third outcome the suite had no case for:
+      openssl's own decoder refuses the value, `-ext` dumps the octets, and
+      derx has to print `?` and read the rest of the certificate. Every rule
+      that only decides whether a value is renderable was slack without it,
+      measured rather than assumed: dropping the constructed test on an
+      OtherName's value wrapper left the suite at 551 passed, 0 failed.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.
 - [x] Name constraints, private key usage period.
@@ -1101,6 +1118,15 @@ pass did not reach.
       is. The gap is already measured from the other side as well: 3 to 5 of
       the fuzzer's 600 mutants per run differ from `asn1parse` only in an OID
       name `derx` prints in dotted form.
+      measured: the long-name column of the table now has a third caller, an
+      otherName's type-id, after a registeredID and the extension names. 873
+      long names against the 80 rows here means a subjectAltName carrying an
+      otherName whose type-id openssl names is a wrong answer rather than a
+      decline. No input in the suite reaches it, because nothing in
+      /etc/ssl/certs carries an otherName and the fuzzer cannot build one, so
+      this is exposure rather than a failure. It is the same shape as the
+      registeredID one and it is what makes this item worth more than the
+      fuzzer's three to five mutants a run.
       why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the

@@ -1159,12 +1159,13 @@ EXTSN='basicConstraints keyUsage extendedKeyUsage subjectKeyIdentifier
 # should fail the run and be read, not be absorbed: an empty list of named
 # declines is a claim about this trust store, not a property of derx.
 #
-# Two extensions still have no renderer for a directoryName,
-# crlDistributionPoints and nameConstraints, and they need a third name form
-# again, with spaces around the equals signs and a quoted value: measured,
-# the same name renders as /C=GB/O=Ex Ltd, Inc./CN=a\+b\/c in a
-# subjectAltName and as C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c" in a
-# cRLIssuer. Neither arrives in the trust store, so neither is counted here.
+# This comment used to say that crlDistributionPoints and nameConstraints had
+# no renderer for a directoryName. Both have had one since the spaced name
+# form landed, and both now render every GeneralName kind, so there is nothing
+# left here that openssl renders and derx will not. What remains is the
+# opposite shape: values openssl's own decoder refuses, which have no
+# rendering to agree with and are asserted by certextdecline below rather than
+# counted as declines.
 #
 # The declines used to be judged by a ceiling instead, and a ceiling is slack a
 # defect can sit in: authorityKeyIdentifier's was $ncert/10, 14 here, against 5

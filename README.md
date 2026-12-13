@@ -593,14 +593,12 @@ This is the half of the document that matters.
   to agree with, and the suite asserts the absence.
 - Subject alternative name covers all nine GeneralName kinds, dNSName,
   iPAddress, rfc822Name, uniformResourceIdentifier, directoryName,
-  x400Address, registeredID, ediPartyName and otherName, with one gap inside
-  the last of them: an otherName whose type-id is not one of the five openssl
-  has a rendering for makes the whole value print as `?`, deliberately, since
-  a partial list of the names a certificate is valid for is worse than no
-  list. A CRL distribution point and a name constraint have no such gap,
-  because openssl renders every otherName under the printer those two use. No
-  otherName of any kind arrives in `/etc/ssl/certs`, so the decline is a path
-  only the fixtures reach.
+  x400Address, registeredID, ediPartyName and otherName. Nothing in it
+  declines any more, so the `?` an unrenderable value produces is now reached
+  only by a value openssl refuses as well, where there is nothing to agree
+  with. The one way an otherName can still be wrong rather than declined is a
+  type-id openssl names and the OID table here does not, which is the table's
+  own gap and is described with the kind below.
 
   The two that came off that list are one line each and both were measured
   rather than assumed. openssl prints `X400Name:<unsupported>` for an
@@ -697,12 +695,13 @@ This is the half of the document that matters.
   but the gap is real and it is the gap the OID table item in PLAN.md is
   about.
 
-  A decline is not a refusal. `derx` still parses the file, still
-  prints the extension's name and critical flag, and still agrees with openssl
-  about both; it declines only the value. The suite counts them apart from
-  disagreements for that reason, and each decline has to fall into one of the
-  two classes above: a ceiling on how many arrive would pass a defect that
-  arrives as one more of them, and did.
+  A decline is not a refusal. `derx` still parses the file, still prints the
+  extension's name and critical flag, and still agrees with openssl about
+  both; it declines only the value. The suite counts declines apart from
+  disagreements for that reason, and the list of named ones is empty, so the
+  next decline to arrive in the trust store fails the run rather than being
+  absorbed. A ceiling on how many arrive would pass a defect that arrives as
+  one more of them, and did.
 
   `directoryName` needed a second name renderer, `put_oneline()`, and it is a
   different renderer rather than a flag on the RFC 2253 one. openssl writes a
