@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **17,679 DER elements** compare identically, of which 9,484 come
+Currently **17,769 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -257,19 +257,19 @@ ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
 ok    cert extension values: 498 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 55
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 57
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 55
-      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 50
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 57
+      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 52
       subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 10
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 2
-      crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 6
+      crlDistributionPoints    trust store:  12 agree (floor 7), 0 declined, all named  fixtures: 7
       certificatePolicies      trust store:   7 agree (floor 4), 0 declined, all named  fixtures: 2
       privateKeyUsagePeriod    trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 3
-      nameConstraints          trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 4
+      nameConstraints          trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 5
 ok    per-extension counts: thirteen extensions, each above its own floor
 ok    every extension value derx prints has an oracle (13 of 13 extensions answered)
 ok    truncated: content short by exactly one byte
@@ -324,14 +324,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 17679, the figure this run measured
+ok    README.md: the element total is 17769, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 565 above this line, the number this file expects
-ok    elements: 8195 from the fixtures, 9484 from the trust store
+ok    assertions: 571 above this line, the number this file expects
+ok    elements: 8285 from the fixtures, 9484 from the trust store
 
-567 passed, 0 failed, 0 skipped
-17679 DER elements compared against openssl asn1parse
+573 passed, 0 failed, 0 skipped
+17769 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -597,8 +597,10 @@ This is the half of the document that matters.
   the last of them: an otherName whose type-id is not one of the five openssl
   has a rendering for makes the whole value print as `?`, deliberately, since
   a partial list of the names a certificate is valid for is worse than no
-  list. No otherName of any kind arrives in `/etc/ssl/certs`, so that decline
-  is a path only the fixtures reach.
+  list. A CRL distribution point and a name constraint have no such gap,
+  because openssl renders every otherName under the printer those two use. No
+  otherName of any kind arrives in `/etc/ssl/certs`, so the decline is a path
+  only the fixtures reach.
 
   The two that came off that list are one line each and both were measured
   rather than assumed. openssl prints `X400Name:<unsupported>` for an
@@ -664,12 +666,25 @@ This is the half of the document that matters.
   the constructed test on the value's `[0]` wrapper left the suite at
   `551 passed, 0 failed`, since nothing here carried a primitive one.
 
-  What is left is the type-id openssl does not know, whose fallback is a
-  rendering under one printer and a constant under the other:
-  `othername: 1.2.3.4:v` for a UTF8String or an IA5String value in a
-  subjectAltName and `othername:<unsupported>` for anything at all in a CRL
-  distribution point. That is two renderings for one GeneralName kind and the
-  first `derx` would need to be told which printer it is writing for.
+  The fallback for a type-id openssl does not know is a rendering under one
+  printer and a constant under the other, which is what made `gn_render()`
+  take a `dnform` argument of its own. `GENERAL_NAME_print` writes
+  `othername:<unsupported>` for every OtherName its template accepts and does
+  not recognise, so an unknown type-id, a known one carrying the wrong value
+  type and a known one carrying a NUL are all renderable there and two of the
+  three are a declined extension under `i2v_GENERAL_NAME`. Whether a
+  GeneralName can be rendered at all now depends on the printer, where before
+  only its form did.
+
+  A NUL is also the only value both printers render and disagree about:
+  `GENERAL_NAME_print` writes it through a `BIO_printf` that stops at the
+  first NUL octet, the same rule a DisplayText's text follows, so `ab 00 cd`
+  prints as `othername:XmppAddr:ab`.
+
+  What is left is `i2v_GENERAL_NAME`'s own fallback,
+  `othername: 1.2.3.4:v` for a UTF8String or an IA5String value and
+  `othername: 1.2.3.4:<unsupported>` for any other type, which a
+  subjectAltName with an unknown type-id still declines.
 
   A decline is not a refusal. `derx` still parses the file, still
   prints the extension's name and critical flag, and still agrees with openssl

@@ -1599,6 +1599,29 @@ static int on_row(const Hdr *id, const uint8_t *b) {
 }
 
 /*
+ * `dnform` is the caller saying which of openssl's two GeneralName printers
+ * renders this extension, because they disagree in two places and agree
+ * everywhere else derx decodes. subjectAltName, authorityInfoAccess and an
+ * authority key identifier's issuer go through i2v_GENERAL_NAME, which is
+ * DN_SLASH here; crlDistributionPoints and nameConstraints go through
+ * GENERAL_NAME_print, which is DN_SPACED.
+ *
+ * They disagree about a directoryName, measured from one hand-built name put
+ * through both: `DirName:/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` against
+ * `DirName:C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"`.
+ *
+ * And about an rfc822Name, dNSName or uniformResourceIdentifier holding a
+ * byte outside 0x20 to 0x7E, which GENERAL_NAME_print passes through
+ * ASN1_STRING_print and i2v_GENERAL_NAME does not. Measured with a URI of
+ * `a<tab>b<del>c<ff>d`: `URI:a.b.c.d` in a CRL distribution point and the
+ * four bytes themselves in a subjectAltName. Nothing in /etc/ssl/certs and no
+ * generated fixture carried one until this commit, so this was a wrong answer
+ * waiting on an input rather than a decline.
+ */
+#define DN_SLASH  1
+#define DN_SPACED 2
+
+/*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
  * one of these too and the kinds derx can render are the same seven.
@@ -1606,11 +1629,14 @@ static int on_row(const Hdr *id, const uint8_t *b) {
  * gn_render() answers whether this is one of them and prints nothing, so a
  * caller can scan a whole list before printing any of it.
  *
- * Which of the two forms a directoryName takes is gn_put()'s business rather
- * than this function's: both of them render all five kinds, so the question
- * here is only whether derx has a rendering at all.
+ * It takes `dnform` for the same reason gn_put() does, and it did not until
+ * an otherName arrived. Which FORM a directoryName takes is gn_put()'s
+ * business, because both printers render one; whether an otherName can be
+ * rendered at all depends on the printer, because GENERAL_NAME_print has
+ * `othername:<unsupported>` for every well-formed one it does not recognise
+ * and i2v_GENERAL_NAME refuses the extension for some of the same inputs.
  */
-static int gn_render(const Rd *outer, const Hdr *h) {
+static int gn_render(const Rd *outer, const Hdr *h, int dnform) {
 	if (h->cls != CLS_CONT) return 0;
 	if (h->cons) {
 		/* [3] x400Address, which openssl prints as a constant without
@@ -1625,21 +1651,27 @@ static int gn_render(const Rd *outer, const Hdr *h) {
 		if (h->tag == 3) return 1;
 		if (h->tag == 5) return edi_render(outer, h);
 		if (h->tag == 0) {
-			/* [0] otherName, the table above. A type-id openssl
-			 * does not know has a fallback that the two printers
-			 * do not share, so it is not here yet. */
+			/* [0] otherName, the table above. */
 			Hdr id, val;
 			if (!on_parts(outer, h, &id, &val)) return 0;
+			/* Decoded here rather than only in gn_put() so a
+			 * malformed arc refuses before any of the list is
+			 * printed, which is what the registeredID branch
+			 * below does for the same reason. */
 			int r = on_row(&id, outer->b);
-			if (r < 0) return 0;
+			/* GENERAL_NAME_print renders every OtherName its
+			 * template accepts: the five in the table and
+			 * `othername:<unsupported>` for the rest, measured
+			 * for a type-id it does not know, for one it does
+			 * know carrying the wrong value type, and for one
+			 * carrying a NUL. */
+			if (dnform == DN_SPACED) return 1;
+			if (r < 0) return 0;      /* i2v's fallback, not yet */
 			if (val.cls != CLS_UNIV || val.cons
 			    || val.tag != othertab[r].tag) return 0;
-			/* A NUL octet in the value is where the two printers
-			 * part as well: i2v_GENERAL_NAME refuses the whole
-			 * extension for one and GENERAL_NAME_print stops at
-			 * it, so with one rendering to print derx declines
-			 * rather than pick. A single trailing NUL is not a
-			 * tolerated case, measured: `ab 00` refuses too. */
+			/* i2v_GENERAL_NAME refuses the whole extension for a
+			 * NUL octet anywhere in the value, including a single
+			 * trailing one, measured: `ab 00` refuses too. */
 			return memchr(content(&val, outer->b), 0,
 			              val.len) == NULL;
 		}
@@ -1684,34 +1716,28 @@ static void put_ip(const uint8_t *p, size_t n) {
 			       (p[2 * g] << 8) | p[2 * g + 1]);
 }
 
-/*
- * `dnform` is the caller saying which of openssl's two GeneralName printers
- * renders this extension, because they disagree in two places and agree
- * everywhere else derx decodes. subjectAltName, authorityInfoAccess and an
- * authority key identifier's issuer go through i2v_GENERAL_NAME, which is
- * DN_SLASH here; crlDistributionPoints and nameConstraints go through
- * GENERAL_NAME_print, which is DN_SPACED.
- *
- * They disagree about a directoryName, measured from one hand-built name put
- * through both: `DirName:/C=GB/O=Ex Ltd, Inc./CN=a\+b\/c` against
- * `DirName:C = GB, O = "Ex Ltd, Inc.", CN = "a+b/c"`.
- *
- * And about an rfc822Name, dNSName or uniformResourceIdentifier holding a
- * byte outside 0x20 to 0x7E, which GENERAL_NAME_print passes through
- * ASN1_STRING_print and i2v_GENERAL_NAME does not. Measured with a URI of
- * `a<tab>b<del>c<ff>d`: `URI:a.b.c.d` in a CRL distribution point and the
- * four bytes themselves in a subjectAltName. Nothing in /etc/ssl/certs and no
- * generated fixture carried one until this commit, so this was a wrong answer
- * waiting on an input rather than a decline.
- */
-#define DN_SLASH  1
-#define DN_SPACED 2
-
 /* ASN1_STRING_print, which is what GENERAL_NAME_print puts an IA5String
  * through: every byte outside 0x20 to 0x7E becomes a full stop. */
 static void put_dots(const uint8_t *p, size_t n) {
 	for (size_t i = 0; i < n; i++)
 		putchar(p[i] < 0x20 || p[i] > 0x7e ? '.' : p[i]);
+}
+
+/*
+ * A DisplayText, as openssl prints one.
+ *
+ * openssl writes it with BIO_printf("%.*s"), which stops at the first NUL
+ * octet in the content. A BMPString holds 00 before every ASCII character, so
+ * openssl prints nothing at all for the explicitText of two certificates
+ * here: measured, the line is `Explicit Text: ` and then it ends. The output
+ * format is openssl's, so derx stops at the same octet rather than printing
+ * the text openssl meant to print.
+ */
+static void put_displaytext(const Hdr *h, const uint8_t *b) {
+	const uint8_t *p = content(h, b);
+	size_t n = 0;
+	while (n < h->len && p[n] != 0) n++;
+	fwrite(p, 1, n, stdout);
 }
 
 static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
@@ -1737,10 +1763,27 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 			Hdr id, val;
 			on_parts(outer, h, &id, &val);
 			int r = on_row(&id, b);
+			int known = r >= 0 && val.cls == CLS_UNIV && !val.cons
+			            && val.tag == othertab[r].tag;
+			if (!known) {
+				/* DN_SPACED only: gn_render() declines this
+				 * under the other printer. */
+				fputs("othername:<unsupported>", stdout);
+				return;
+			}
 			fputs(dnform == DN_SLASH ? "othername: " : "othername:",
 			      stdout);
 			printf("%s:", othertab[r].name);
-			fwrite(content(&val, b), 1, val.len, stdout);
+			/* GENERAL_NAME_print writes the value through a
+			 * BIO_printf that stops at the first NUL octet, which
+			 * is the same rule as a DisplayText's, and the only
+			 * input where the two printers can both render and
+			 * disagree. gn_render() lets a NUL through under
+			 * DN_SPACED alone. */
+			if (dnform == DN_SLASH)
+				fwrite(content(&val, b), 1, val.len, stdout);
+			else
+				put_displaytext(&val, b);
 			return;
 		}
 		Rd inner;
@@ -1777,23 +1820,6 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 	}
 	if (dnform == DN_SLASH) fwrite(p, 1, h->len, stdout);
 	else                    put_dots(p, h->len);
-}
-
-/*
- * A DisplayText, as openssl prints one.
- *
- * openssl writes it with BIO_printf("%.*s"), which stops at the first NUL
- * octet in the content. A BMPString holds 00 before every ASCII character, so
- * openssl prints nothing at all for the explicitText of two certificates
- * here: measured, the line is `Explicit Text: ` and then it ends. The output
- * format is openssl's, so derx stops at the same octet rather than printing
- * the text openssl meant to print.
- */
-static void put_displaytext(const Hdr *h, const uint8_t *b) {
-	const uint8_t *p = content(h, b);
-	size_t n = 0;
-	while (n < h->len && p[n] != 0) n++;
-	fwrite(p, 1, n, stdout);
 }
 
 static int is_displaytext(const Hdr *h) {
@@ -1971,7 +1997,7 @@ static int akid_walk(Rd i, const uint8_t *b, int print) {
 			Rd scan = gi;
 			while (rd_more(&scan)) {
 				Hdr g = rd_next(&scan, "general name");
-				if (!gn_render(&scan, &g)) return 0;
+				if (!gn_render(&scan, &g, DN_SLASH)) return 0;
 				nline++;
 			}
 			while (print && rd_more(&gi)) {
@@ -2156,7 +2182,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 		Rd scan = i;
 		while (rd_more(&scan)) {
 			Hdr h = rd_next(&scan, "general name");
-			if (!gn_render(&scan, &h)) return 0;
+			if (!gn_render(&scan, &h, DN_SLASH)) return 0;
 		}
 		int printed = 0;
 		while (rd_more(&i)) {
@@ -2217,7 +2243,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 					int isip = base.cls == CLS_CONT &&
 						   !base.cons && base.tag == 7 &&
 						   (base.len == 8 || base.len == 32);
-					if (!isip && !gn_render(&sr, &base)) return 0;
+					if (!isip && !gn_render(&sr, &base, DN_SPACED)) return 0;
 					if (rd_more(&sr)) {
 						Hdr m = rd_peek(&sr, "minimum");
 						if (m.cls == CLS_CONT && m.tag == 0 &&
@@ -2360,7 +2386,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 				if (ch.tag == 0) {
 					while (rd_more(&gi)) {
 						Hdr g = rd_next(&gi, "general name");
-						if (!gn_render(&gi, &g))
+						if (!gn_render(&gi, &g, DN_SPACED))
 							return 0;
 					}
 				} else if (ch.tag == 1) {
@@ -2379,7 +2405,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 				if (!rd_more(&gi)) return 0;
 				while (rd_more(&gi)) {
 					Hdr g = rd_next(&gi, "general name");
-					if (!gn_render(&gi, &g)) return 0;
+					if (!gn_render(&gi, &g, DN_SPACED)) return 0;
 				}
 			}
 			rd_end(&di, "distributionPoint");
@@ -2463,7 +2489,7 @@ static int print_ext_value(const char *dotted, const Rd *r, const Hdr *oct) {
 			oid_of(&m, b, mtxt);
 			Hdr loc = rd_next(&di, "accessLocation");
 			rd_end(&di, "accessDescription");
-			if (!gn_render(&di, &loc)) return 0;
+			if (!gn_render(&di, &loc, DN_SLASH)) return 0;
 			nad++;
 		}
 		if (nad == 0) return 0;
