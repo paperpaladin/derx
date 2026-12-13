@@ -1483,6 +1483,68 @@ static Hdr dirname_of(const Rd *outer, const Hdr *h, Rd *inner) {
 }
 
 /*
+ * openssl's DIRECTORYSTRING, which is not the set of string tags derx renders
+ * anywhere else and had to be measured tag by tag through an ediPartyName:
+ * PrintableString, TeletexString, BMPString, UniversalString and UTF8String
+ * are accepted and IA5String, NumericString, VisibleString, GeneralString,
+ * OCTET STRING, INTEGER, BIT STRING, NULL and SEQUENCE are not. The length
+ * rules arrive with the tag -- an odd-length BMPString and a UniversalString
+ * whose length is not a multiple of four both fail openssl's decoder -- and
+ * the content of a UTF8String is not checked at all, so a lone FF FE renders.
+ */
+static int dirstring_tag(const Hdr *h) {
+	if (h->cls != CLS_UNIV || h->cons) return 0;
+	switch (h->tag) {
+	case 12: case 19: case 20: return 1;
+	case 30: return h->len % 2 == 0;
+	case 28: return h->len % 4 == 0;
+	default: return 0;
+	}
+}
+
+/* One EDIPartyName field: a context tag holding exactly one DirectoryString,
+ * EXPLICIT because DirectoryString is a CHOICE and so cannot take an implicit
+ * tag. Measured: openssl refuses `81 03 'pty'`, an empty [1] and a [1]
+ * holding two strings. */
+static int edi_field(const Rd *outer, const Hdr *h) {
+	Rd in = rd_in(outer, h);
+	if (!rd_more(&in)) return 0;
+	Hdr s = rd_next(&in, "ediPartyName");
+	if (!dirstring_tag(&s)) return 0;
+	return !rd_more(&in);
+}
+
+/*
+ * [5] ediPartyName. Both of openssl's GeneralName printers write the constant
+ * `EdiPartyName:<unsupported>` and say nothing about the contents, but there
+ * is a real template behind the constant, so a malformed one is refused and
+ * the extension's raw octets are printed instead. The constant is therefore
+ * conditional on a shape, and the shape is this one:
+ *
+ *   EDIPartyName ::= SEQUENCE { [0] EXPLICIT DirectoryString OPTIONAL,
+ *                               [1] EXPLICIT DirectoryString }
+ *
+ * measured one tag at a time rather than read off RFC 5280. openssl refuses an
+ * empty SEQUENCE, a nameAssigner with no partyName, the two fields in the
+ * other order, a third field, an untagged field, implicit tagging on either
+ * field and a primitive [5]. IMPLICIT [5] of a SEQUENCE means the [5] is the
+ * SEQUENCE, so there is no inner header to read.
+ */
+static int edi_render(const Rd *outer, const Hdr *h) {
+	Rd in = rd_in(outer, h);
+	if (!rd_more(&in)) return 0;
+	Hdr f = rd_next(&in, "ediPartyName");
+	if (f.cls == CLS_CONT && f.cons && f.tag == 0) {
+		if (!edi_field(&in, &f)) return 0;
+		if (!rd_more(&in)) return 0;
+		f = rd_next(&in, "ediPartyName");
+	}
+	if (f.cls != CLS_CONT || !f.cons || f.tag != 1) return 0;
+	if (!edi_field(&in, &f)) return 0;
+	return !rd_more(&in);
+}
+
+/*
  * One GeneralName, as openssl's `-ext` output renders it (RFC 5280 4.2.1.6).
  * Split out of the subjectAltName branch because an authorityInfoAccess holds
  * one of these too and the kinds derx can render are the same seven.
@@ -1507,6 +1569,7 @@ static int gn_render(const Rd *outer, const Hdr *h) {
 		 * inside of an ORAddress while openssl says nothing about
 		 * it. */
 		if (h->tag == 3) return 1;
+		if (h->tag == 5) return edi_render(outer, h);
 		if (h->tag != 4) return 0;
 		Rd inner;
 		Hdr nh = dirname_of(outer, h, &inner);
@@ -1584,6 +1647,10 @@ static void gn_put(const Rd *outer, const Hdr *h, int dnform) {
 	if (h->cons) {                  /* [3] or [4], checked above */
 		if (h->tag == 3) {
 			fputs("X400Name:<unsupported>", stdout);
+			return;
+		}
+		if (h->tag == 5) {
+			fputs("EdiPartyName:<unsupported>", stdout);
 			return;
 		}
 		Rd inner;

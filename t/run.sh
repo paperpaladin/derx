@@ -675,6 +675,19 @@ ncdir ext-crldp-issuer 2.5.29.31 30:81:8B:30:81:88:A0:12:A0:10:86:0E:68:74:74:70
 # well, so one subjectAltName fixture each covers both paths.
 ncdir ext-san-rid  2.5.29.17 30:14:88:03:55:04:03:88:08:2B:06:01:05:05:07:03:01:88:03:2A:03:04
 ncdir ext-san-x400 2.5.29.17 30:14:A3:05:30:03:0C:01:78:A3:00:82:09:61:2E:65:78:61:6D:70:6C:65
+# ediPartyName, which openssl prints as a constant like the x400Address and
+# unlike it has a real template behind: `EdiPartyName:<unsupported>` under both
+# printers, with nothing said about the contents, so what these two fixtures
+# establish is that the constant is reached at all. The shape the constant
+# depends on is measured by the declines further down.
+#
+# Four of the five tags openssl's DIRECTORYSTRING accepts are here: a
+# UTF8String in both fields of the first name, then a BMPString, a
+# UniversalString and, in the CRL distribution point, a TeletexString. The
+# second fixture goes through openssl's other GeneralName printer, which
+# renders this kind the same way, measured.
+ncdir ext-san-edi   2.5.29.17 30:2D:A5:0E:A0:05:0C:03:61:73:67:A1:05:0C:03:70:74:79:A5:06:A1:04:1E:02:00:70:A5:08:A1:06:1C:04:00:00:00:70:82:09:61:2E:65:78:61:6D:70:6C:65
+ncdir ext-crldp-edi 2.5.29.31 30:28:30:26:A0:24:A0:22:A5:0E:A0:05:0C:03:61:73:67:A1:05:0C:03:70:74:79:A5:05:A1:03:14:01:71:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1149,7 +1162,8 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-akid-full ext-akid-issuer ext-akid-serial ext-akid-twonames \
          ext-akid-kidserial ext-akid-dnsonly ext-akid-negserial \
          ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
-         ext-crldp-issuer ext-san-rid ext-san-x400 pss; do
+         ext-crldp-issuer ext-san-rid ext-san-x400 ext-san-edi \
+         ext-crldp-edi pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -2038,16 +2052,16 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=51
+fxexp_basicConstraints=53
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=51
-fxexp_authorityKeyIdentifier=46
-fxexp_subjectAltName=8
+fxexp_subjectKeyIdentifier=53
+fxexp_authorityKeyIdentifier=48
+fxexp_subjectAltName=9
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
-fxexp_crlDistributionPoints=4
+fxexp_crlDistributionPoints=5
 fxexp_certificatePolicies=2
 fxexp_privateKeyUsagePeriod=3
 fxexp_nameConstraints=4
@@ -3293,9 +3307,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 516 ]; then
+if [ "$_ran" -ne 522 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 516" \
+	    "$_ran assertions above this line, expected 522" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

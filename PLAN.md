@@ -950,13 +950,22 @@ pass did not reach.
       OID decode in the scan pass changes nothing, because no fixture carries
       a malformed arc in a registeredID and the print pass would die on it
       anyway, one line later.
-      remains: `otherName` and `ediPartyName`, and neither is one line.
-      openssl prints `EdiPartyName:<unsupported>` but has a real template
-      behind it, so a malformed one is refused and printed as raw octets
-      rather than as the constant, which means matching it needs the
-      EDIPARTYNAME shape measured tag by tag. An otherName is a table of
-      type-ids openssl knows with a fallback that depends on the value's own
-      type: `othername: XmppAddr:user@example` for 1.3.6.1.5.5.7.8.5 and
+      landed: `ediPartyName`, whose shape is now measured rather than read
+      off RFC 5280. The template is SEQUENCE { [0] EXPLICIT DirectoryString
+      OPTIONAL, [1] EXPLICIT DirectoryString }, and openssl refuses an empty
+      SEQUENCE, a nameAssigner with no partyName, the two fields in the other
+      order, a third field, an untagged field, implicit tagging on either
+      field and a primitive [5]. Its DirectoryString is openssl's own
+      DIRECTORYSTRING, which is a narrower set than the string tags derx
+      renders anywhere else: PrintableString, TeletexString, BMPString,
+      UniversalString and UTF8String, with IA5String out, an odd-length
+      BMPString and a UniversalString whose length is not a multiple of four
+      both refused, and no check at all on a UTF8String's content. Both of
+      openssl's GeneralName printers write the same constant for it, so this
+      kind needed no new renderer, only the shape.
+      remains: `otherName`, a table of type-ids openssl knows with a fallback
+      that depends on the value's own type:
+      `othername: XmppAddr:user@example` for 1.3.6.1.5.5.7.8.5 and
       `othername: 1.2.3.4:v` for one it does not know.
       why: one corpus certificate has a `DirName` in its subjectAltName and
       that makes the whole value decline. The other four may stay out.
