@@ -1160,3 +1160,30 @@ pass did not reach.
       step and a file that is not in this repository, so it comes last.
       That figure is checked against `derx.c` by the suite now rather than
       kept by hand: it said 69 while the table held 80.
+- [ ] The corruption sweep's exact split is not key-independent, and its
+      comment says it is.
+      measured: `sweep` is told to require exactly 124 refusals and 892
+      parses over the 1,016 single-byte corruptions of `rsa1024-sha1.der`,
+      and the comment beside it says "the split follows the structure and
+      not the random key", measured over six certificates. One run during
+      this session reported 125 of 1016 refused, and `cert sweep` reported
+      725 compared where it wants 726, in the same run. So the claim is
+      wrong at least once in some tens of runs.
+      measured: twelve freshly generated certificates at the same 508 bytes,
+      corrupted the same way outside the suite, all gave 124 derx refusals.
+      What does vary across those twelve is how many of the 1,016 are
+      duplicates of the original byte, 9 to 12 of them, which `corruptions()`
+      in `t/fuzz.py` skips by construction and `mkcorrupt` does not, so that
+      is not the source either.
+      Not the new fixture: two full runs with `ext-san-othname` in the tree
+      gave 124 and passed.
+      why: a flake is a defect, and this one makes an unrelated commit red
+      at random, which is how a gate gets a `--no-verify` habit. The two
+      answers are a deterministic input, which keeps the exactness, or a
+      floor with the measured value printed beside it, which is what the
+      rest of this file does where a number moves with the machine. The
+      first is better and needs a certificate whose key does not change: an
+      Ed25519 key is 32 fixed bytes and its signature is deterministic, so
+      `-set_serial` and a hand-built key would give a byte-identical
+      certificate, but it is a different structure from an RSA one and the
+      minimal-INTEGER rule on a modulus is part of what this sweep reaches.
