@@ -347,10 +347,20 @@ static const char *oid_ln(const char *dotted) {
 }
 
 /* openssl's short name where it has one, long name where it does not, NULL
- * for an OID that is not an attribute type we know. */
+ * for an OID openssl has no object for either.
+ *
+ * NULL is load-bearing: it is also what decides the hex dump. RFC2253 carries
+ * XN_FLAG_DUMP_UNKNOWN_FIELDS, so openssl writes `2.5.4.16=#0C0161` for an
+ * attribute type whose NID is undefined and `postalAddress=a` for one whose
+ * NID it has. While this answered out of 24 hand-typed rows it disagreed with
+ * openssl twice over on every other attribute type openssl knows: the wrong
+ * name and the wrong value form. The generated table is openssl's whole NID
+ * set, so the two conditions are now the same condition. */
 static const char *oid_rdn(const char *dotted) {
 	for (int i = 0; i < NOID; i++)
 		if (strcmp(oidtab[i].dotted, dotted) == 0) return oidtab[i].rdn;
+	for (int i = 0; i < NOIDLN; i++)
+		if (strcmp(oidln[i].dotted, dotted) == 0) return oidln[i].sn;
 	return NULL;
 }
 

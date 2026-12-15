@@ -348,7 +348,7 @@ fi
 #
 # The reading is guarded the same two ways, by a count and a floor, because
 # the generated file is where a broken sed would be least visible.
-oidlnrows=$(sed -n 's/^	{ "\([^"]*\)", "[^"]*" },$/\1/p' "$ROOT/oidnames.h")
+oidlnrows=$(sed -n 's/^	{ "\([^"]*\)", "[^"]*", "[^"]*" },$/\1/p' "$ROOT/oidnames.h")
 oidlnn=$(printf '%s\n' "$oidlnrows" | sed '/^$/d' | wc -l)
 oidlnq=$(grep -c '^	{ "' "$ROOT/oidnames.h")
 if [ "$oidlnn" -ne "$oidlnq" ] || [ "$oidlnn" -lt 1000 ]; then
@@ -457,7 +457,7 @@ fi
 # reason agree() has them.
 if [ -r "$OBJMAC" ] &&
    python3 "$ROOT/t/oidgen.py" --dotted "$OBJMAC" | sort > "$T/oidall"; then
-	sed -n 's/^	{ "\([^"]*\)", "[^"]*" },$/\1/p' "$ROOT/oidnames.h" |
+	sed -n 's/^	{ "\([^"]*\)", "[^"]*", "[^"]*" },$/\1/p' "$ROOT/oidnames.h" |
 		sort > "$T/oidhave"
 	comm -23 "$T/oidall" "$T/oidhave" > "$T/oidex"
 	exn=$(wc -l < "$T/oidex")
@@ -520,6 +520,61 @@ gen ed25519        -newkey ed25519 -days 365 -subj '/CN=ed25519'
 gen longvalidity   -newkey rsa:2048 -sha256 -days 20000 -subj '/CN=year 2081'
 gen manyattrs      -newkey rsa:2048 -sha256 -days 365 \
 	-subj '/CN=a/O=b/OU=c/C=US/L=d/ST=e/street=f/postalCode=g/title=h/SN=i/GN=j/initials=k/businessCategory=l/serialNumber=m/emailAddress=n@o/DC=p/UID=q/dnQualifier=r/pseudonym=s/organizationIdentifier=t/description=u/name=v/generationQualifier=w/x500UniqueIdentifier=y'
+# manyattrs covers the 24 attribute types derx.c names by hand. These cover
+# every attribute type openssl names, which is every OID in oidnames.h, and
+# they are the oracle for that column: RFC2253 prints the SHORT name, and
+# openssl writes `2.5.4.16=#0C0161` rather than `postalAddress=a` only for an
+# attribute type whose NID is undefined. While derx answered out of 24 rows it
+# was wrong twice over on the other 1,312, in the name and in the value form,
+# and nothing here could see it because no fixture carried one.
+#
+# Six certificates rather than one because derx refuses a name of more than
+# 256 attributes and openssl does not, which is a refusal and not a wrong
+# answer. Six is fixed and the chunk size follows from it, so the assertion
+# total below does not move when openssl learns a few more OIDs; past about
+# 1,536 rows the chunks would cross derx's limit and these would go red
+# saying so.
+#
+# openssl refuses a value of `v` for an attribute type whose syntax forbids
+# it, countryName wanting exactly two characters and four Russian registry
+# numbers wanting a fixed count of digits. Those are dropped one at a time
+# out of the subject, by name, from openssl's own error text, and counted:
+# the ok line says how many of the 1,336 the six certificates carry, so a
+# day when openssl refuses half of them cannot read as a pass.
+dnbuild() { # dnbuild NAME SUBJ -> $T/NAME.der, dropping what openssl refuses
+	_dn=$1; _ds=$2; _drop=0
+	while [ "$_drop" -lt 300 ]; do
+		_e=$(openssl req -x509 -key "$T/manyattrs.key" -sha256 \
+		       -days 365 -subj "$_ds" -outform DER \
+		       -out "$T/$_dn.der" 2>&1 >/dev/null) && return 0
+		_d=$(printf '%s' "$_e" | sed -n \
+		     's/.*Error adding subject name attribute "\/\([^=]*\)=.*/\1/p' |
+		     head -1)
+		[ -n "$_d" ] || return 1
+		printf '%s\n' "$_d" >> "$T/dn.dropped"
+		_q=$(printf '%s' "$_d" | sed 's/\./\\./g')
+		_ds=$(printf '%s' "$_ds" | sed "s@/$_q=v@@")
+		_drop=$((_drop + 1))
+	done
+	return 1
+}
+: > "$T/dn.dropped"
+dnper=$(( (oidlnn + 5) / 6 ))
+dni=0; dnn=0; dnsub=''
+for dot in $oidlnrows; do
+	dnsub="$dnsub/$dot=v"
+	dni=$((dni + 1))
+	if [ "$dni" -ge "$dnper" ]; then
+		dnn=$((dnn + 1))
+		dnbuild "dnall$dnn" "$dnsub" || rm -f "$T/dnall$dnn.der"
+		dni=0; dnsub=''
+	fi
+done
+if [ -n "$dnsub" ]; then
+	dnn=$((dnn + 1))
+	dnbuild "dnall$dnn" "$dnsub" || rm -f "$T/dnall$dnn.der"
+fi
+dndropped=$(sort -u "$T/dn.dropped" | wc -l)
 gen dn-comma       -newkey rsa:2048 -sha256 -days 365 -subj '/CN=a,b/O=Example, Inc./C=US'
 gen dn-spaces      -newkey rsa:2048 -sha256 -days 365 -subj '/CN=  padded  /O=x'
 gen dn-utf8        -newkey rsa:2048 -sha256 -days 365 -subj '/CN=hello/O=non ascii'
@@ -1457,6 +1512,31 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
 	else
 		skipt "cert fields: $c"     'the fixture was not generated'
 		skipt "cert extensions: $c" 'the fixture was not generated'
+	fi
+done
+
+# The six whole-table subjects, through the field comparison alone. They carry
+# three extensions each, all three already counted many times over, so putting
+# them in the loop above would move the per-extension fixture counts by six
+# without covering anything new. The coverage they do add is the short-name
+# column, and it is the subject line that carries it.
+dncarried=$((oidlnn - dndropped))
+if [ "$dnn" -ne 6 ]; then
+	bad 'every attribute type openssl names' \
+	    "$dnn certificates built, expected 6" \
+	    'the chunking moved and the assertion total below moved with it'
+elif [ "$dncarried" -lt 1000 ]; then
+	bad 'every attribute type openssl names' \
+	    "$dncarried of $oidlnn attribute types carried, floor 1000" \
+	    "openssl refused $dndropped of them as subject values"
+else
+	ok "every attribute type openssl names: $dncarried of $oidlnn carried across 6 certificates, $dndropped refused by openssl as a subject value"
+fi
+for c in dnall1 dnall2 dnall3 dnall4 dnall5 dnall6; do
+	if [ -f "$T/$c.der" ]; then
+		certfields "cert fields: $c" "$T/$c.der"
+	else
+		skipt "cert fields: $c" 'openssl would not build the subject'
 	fi
 done
 
@@ -3587,10 +3667,10 @@ rdfig 'the hand-typed short-name table size' "$oidn" PLAN.md \
 #   the two closing counts   printed after this check runs, and not by ok()
 #
 # A floor on how many lines were checked, because a pattern wide enough to
-# skip everything would otherwise pass. The 114 lines of the block divide as
-# 83 checked, 14 continuation details, 7 elisions, 2 blank, 2 header, 3
+# skip everything would otherwise pass. The 116 lines of the block divide as
+# 85 checked, 14 continuation details, 7 elisions, 2 blank, 2 header, 3
 # printed after this check and 2 closing counts, plus the one refusal count
-# that drifts. The floor is 70, under the 83 by about the size of the largest
+# that drifts. The floor is 70, under the 85 by about the size of the largest
 # group a future edit might legitimately remove.
 #
 # The block's last line is this check's own ok line, which cannot be looked
@@ -3659,9 +3739,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 1864 ]; then
+if [ "$_ran" -ne 1871 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 1864" \
+	    "$_ran assertions above this line, expected 1871" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

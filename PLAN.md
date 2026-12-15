@@ -1153,6 +1153,22 @@ pass did not reach.
       `SN` falling back to `LN`; what it needs is the oracle, a certificate
       whose distinguished name carries every one of them, and openssl's own
       -subj parser is what would have to build it.
+      landed: that column, as the third field of `oidnames.h`, with the
+      oracle it needed. `openssl req -x509 -subj` does accept a dotted OID as
+      an attribute type, so six certificates carry 1,329 of the 1,336 between
+      them and `-nameopt RFC2253` names them all back. Six rather than one
+      because `derx` refuses a name of more than 256 attributes where openssl
+      does not, which is a refusal and not a wrong answer; seven are dropped
+      because openssl refuses a value of `v` for them, countryName wanting
+      two characters and four Russian registry numbers a fixed count of
+      digits, and the number dropped is printed.
+      The wrong answer was double. RFC2253 carries
+      XN_FLAG_DUMP_UNKNOWN_FIELDS, so openssl writes `2.5.4.16=#0C0161` for
+      an attribute type whose NID is undefined and `postalAddress=a` for one
+      it has, and `derx` keyed that on its own 24 rows: the wrong name and
+      the wrong value form on every other attribute type openssl knows. The
+      generated table is openssl's whole NID set, so the two conditions are
+      the same condition now.
       why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the

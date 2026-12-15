@@ -249,6 +249,8 @@ ok    generated OID table: 1336 rows read out of oidnames.h
 ok    generated OID row 1.2.840.113549.1.1.11
 ...
 ok    OID short names: 24 rows in derx.c, all of them openssl's own, out of 1336 in obj_mac.h
+ok    no OID openssl names is left out of oidnames.h (27 excluded values, every one dotted under openssl too)
+ok    every attribute type openssl names: 1329 of 1336 carried across 6 certificates, 7 refused by openssl as a subject value
 ok    cert: rsa2048-sha256
 ...
 ok    system trust store: 148 certificates converted to DER
@@ -327,14 +329,14 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
-ok    README.md: 83 quoted lines, each one this run printed
+ok    README.md: 85 quoted lines, each one this run printed
 ok    README.md: the element total is 19184, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 1864 above this line, the number this file expects
+ok    assertions: 1871 above this line, the number this file expects
 ok    elements: 9700 from the fixtures, 9484 from the trust store
 
-1866 passed, 0 failed, 0 skipped
+1873 passed, 0 failed, 0 skipped
 19184 DER elements compared against openssl asn1parse
 ```
 
@@ -969,11 +971,23 @@ This is the half of the document that matters.
   column `asn1parse`, an extension name, an extended key usage, an access
   method, a registeredID and an otherName's type-id all take. RFC2253 goes
   through `OBJ_nid2sn` and prints the short name, so 2.5.4.3 is `commonName`
-  under the first and `CN` under the second. The short names stay hand-typed
-  in `derx.c` against `-nameopt RFC2253` output, and three names openssl
-  prints are in neither column: `SmtpUTF8Mailbox` and `UPN` are literals in
-  openssl's own switch over five otherName type-ids, not names out of the
-  object table.
+  under the first and `CN` under the second. Both columns are generated, and
+  three names openssl prints are in neither: `SmtpUTF8Mailbox` and `UPN` are
+  literals in openssl's own switch over five otherName type-ids, not names
+  out of the object table.
+
+  The short-name column was the same wrong answer twice over while it had 24
+  hand-typed rows. RFC2253 carries `XN_FLAG_DUMP_UNKNOWN_FIELDS`, so openssl
+  writes `2.5.4.16=#0C0161` for an attribute type whose NID is undefined and
+  `postalAddress=a` for one it has, and `derx` decided that from its own
+  table: the wrong name and the wrong value form on every attribute type
+  openssl knows and `derx` did not. Six certificates carry 1,329 of the 1,336
+  between them, read back through `-nameopt RFC2253`, which is the oracle
+  that column had never had beyond those 24. Six rather than one because
+  `derx` refuses a name of more than 256 attributes where openssl does not,
+  and seven are dropped because openssl will not take `v` as their value:
+  countryName wants two characters, and four Russian registry numbers want a
+  fixed count of digits.
 
   What this does not fix: the table is this machine's openssl, 3.5.9. An
   openssl that has learned a new OID turns the suite red until the file is
