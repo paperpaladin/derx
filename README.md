@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **17,859 DER elements** compare identically, of which 9,484 come
+Currently **19,195 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -245,6 +245,10 @@ ok    OID table: 80 rows read out of derx.c
 ok    OID table row 2.5.4.3
 ...
 ok    OID table row 2.23.42.7.0
+ok    generated OID table: 1336 rows read out of oidnames.h
+ok    generated OID row 1.2.840.113549.1.1.11
+...
+ok    OID long names: 80 rows in derx.c, all of them openssl's own, out of 1336 in obj_mac.h
 ok    cert: rsa2048-sha256
 ...
 ok    system trust store: 148 certificates converted to DER
@@ -323,15 +327,15 @@ ok    harness: cli fails when exit 1 carries no diagnostic
 ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
-ok    README.md: 80 quoted lines, each one this run printed
-ok    README.md: the element total is 17859, the figure this run measured
+ok    README.md: 83 quoted lines, each one this run printed
+ok    README.md: the element total is 19195, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 578 above this line, the number this file expects
-ok    elements: 8375 from the fixtures, 9484 from the trust store
+ok    assertions: 1916 above this line, the number this file expects
+ok    elements: 9711 from the fixtures, 9484 from the trust store
 
-580 passed, 0 failed, 0 skipped
-17859 DER elements compared against openssl asn1parse
+1918 passed, 0 failed, 0 skipped
+19195 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -596,9 +600,9 @@ This is the half of the document that matters.
   x400Address, registeredID, ediPartyName and otherName. Nothing in it
   declines any more, so the `?` an unrenderable value produces is now reached
   only by a value openssl refuses as well, where there is nothing to agree
-  with. The one way an otherName can still be wrong rather than declined is a
-  type-id openssl names and the OID table here does not, which is the table's
-  own gap and is described with the kind below.
+  with. The one way an otherName could still be wrong rather than declined was
+  a type-id openssl names and the OID table here did not; the table is
+  generated from `obj_mac.h` now and that gap is closed.
 
   The two that came off that list are one line each and both were measured
   rather than assumed. openssl prints `X400Name:<unsupported>` for an
@@ -687,13 +691,14 @@ This is the half of the document that matters.
   PrintableString, an INTEGER and a value carrying a NUL all get
   `<unsupported>`, where an empty IA5String prints as nothing.
 
-  Naming the type-id puts this on the OID table, which has 80 rows against
-  about 1,350 names openssl knows, so an otherName whose type-id openssl names
-  and `derx` does not is a wrong answer and not a decline, exactly as it is
-  for a registeredID. Nothing in `/etc/ssl/certs` carries an otherName at all
-  and nothing the fuzzer can reach builds one, so no input here is affected,
-  but the gap is real and it is the gap the OID table item in PLAN.md is
-  about.
+  Naming the type-id put this on the OID table, which had 80 hand-typed rows
+  against the 1,336 names openssl knows, so an otherName whose type-id openssl
+  named and `derx` did not was a wrong answer and not a decline, exactly as it
+  was for a registeredID. Nothing in `/etc/ssl/certs` carries an otherName at
+  all and nothing the fuzzer can reach builds one, so no input here was
+  affected, which is the worst state for a wrong answer to be in: exposure
+  with no witness. `oidnames.h` holds all 1,336 now, generated from
+  `obj_mac.h` by `t/oidgen.py`, and each row is driven through both programs.
 
   A decline is not a refusal. `derx` still parses the file, still prints the
   extension's name and critical flag, and still agrees with openssl about
@@ -940,37 +945,54 @@ This is the half of the document that matters.
   the only normalisation on the oracle's side beyond picking the four `-text`
   fields out at all, and it is written down here because a weakened oracle
   that nobody mentions is worse than a gap.
-- The OID table has 70 entries and is data I typed. An OID openssl names
-  and `derx` does not makes `derx parse` print digits where asn1parse prints a
-  name, which fails the corpus diff. That is the intended failure mode, loud,
-  not silent, but it does mean a certificate carrying an OID outside the
-  table breaks the suite instead of degrading gracefully.
+- The OID table was 80 entries and data I typed, which made an OID openssl
+  names and `derx` does not a wrong answer rather than a decline: `derx parse`
+  printed digits where asn1parse printed a name. Loud rather than silent,
+  since it fails the corpus diff, but it also meant a certificate carrying an
+  OID outside the table broke the suite instead of degrading.
 
-  Each of the 70 rows is now driven through both programs: `openssl asn1parse
-  -genstr OID:<dotted>` encodes the row's own dotted value and asn1parse
-  names it back, so a misspelled name fails on that row and so does a wrong
-  dotted value, since the name openssl prints belongs to the OID that was
-  actually encoded. Until that group existed the table was checked only where
-  some input happened to carry the OID, which left 14 rows typed and never
-  read back: `rsassaPss`, `ecdsa-with-SHA1`, `ED448`, seven extension names
-  from Subject Directory Attributes to Inhibit Any Policy, and four of the
-  seven extended key usage purposes. All 69 agree, so nothing was wrong in
-  the table; what was wrong was the claim that it had been checked.
+  `oidnames.h` is generated from `/usr/include/openssl/obj_mac.h` by
+  `t/oidgen.py` now and holds 1,336 rows, every OID openssl's own header
+  names and can encode. Each row is driven through both programs: `openssl
+  asn1parse -genstr OID:<dotted>` encodes the row's own dotted value and
+  asn1parse names it back, so a name copied wrongly fails on that row and so
+  does an arc chain expanded wrongly, since the name openssl prints belongs to
+  the OID that was actually encoded. All 1,336 agree.
 
-  The fuzzer measures the gap, because mutating the content of an OID is how
-  you reach the arcs no real certificate in the corpus carries. Over 10,000
-  mutants at three seeds, 30 produced a file both programs parsed where the
-  only difference was openssl having a name and `derx` printing digits:
+  Which of openssl's names belongs in which column is the part that had to be
+  measured rather than assumed. `i2a_ASN1_OBJECT` goes through `OBJ_obj2txt`
+  and prints the LONG name, falling back to the short one, and that is the
+  column `asn1parse`, an extension name, an extended key usage, an access
+  method, a registeredID and an otherName's type-id all take. RFC2253 goes
+  through `OBJ_nid2sn` and prints the short name, so 2.5.4.3 is `commonName`
+  under the first and `CN` under the second. The short names stay hand-typed
+  in `derx.c` against `-nameopt RFC2253` output, and three names openssl
+  prints are in neither column: `SmtpUTF8Mailbox` and `UPN` are literals in
+  openssl's own switch over five otherName type-ids, not names out of the
+  object table.
+
+  What this does not fix: the table is this machine's openssl, 3.5.9. An
+  openssl that has learned a new OID turns the suite red until the file is
+  regenerated, which is deliberate and is one command. A clone without
+  libssl-dev cannot regenerate it and skips that check; the per-row diffs
+  still run, because they need only `openssl` itself.
+
+  The fuzzer measured the old gap, because mutating the content of an OID is
+  how you reach the arcs no real certificate in the corpus carries. Over
+  10,000 mutants at three seeds it found 30 files both programs parsed where
+  the only difference was openssl having a name and `derx` printing digits:
   `supportedApplicationContext`, `x121Address`, `dmdName`, `X509v3 CRL
-  Number`, `secp192k1` and so on. Those are wrong answers, and the fuzzer
+  Number`, `secp192k1` and so on. Those were wrong answers, and the fuzzer
   counts them on their own line rather than inside the mismatch count, which
-  is a judgement call and the reason it is written down here: they are one
-  known missing table, not thirty separate bugs, and growing that table from
-  openssl's `objects.txt` is an item in `PLAN.md`. The test for the category
-  is narrow on purpose. Every differing line must be an OBJECT line identical
-  in offset, depth, header length and length, with `derx`'s value purely
-  numeric and openssl's not. A *different* name, or different digits, stays a
-  mismatch and fails the run.
+  is a judgement call and the reason it is written down here: they were one
+  known missing table, not thirty separate bugs. Re-measured over the same
+  10,000 mutants at the same three seeds against the generated table: 0, over
+  20,143 comparisons. The category is kept rather than deleted, because it is
+  how a future gap would announce itself. The test for it is narrow on
+  purpose. Every differing line must be an OBJECT line
+  identical in offset, depth, header length and length, with `derx`'s value
+  purely numeric and openssl's not. A *different* name, or different digits,
+  stays a mismatch and fails the run.
 
 ### Where derx and openssl are not comparable
 
@@ -1614,7 +1636,7 @@ project rests on disconnected.
 
 | mutation to t/run.sh | the only assertion that fails |
 |---|---|
-| the `cmp` in `agree()` replaced by `true` | the probe on secp192k1, an OID openssl names and derx prints in dotted form |
+| the `cmp` in `agree()` replaced by `true` | the probe against a stub printing a name that is not the one openssl prints |
 | `agree()`'s three status and line-count checks deleted together | the probe on the empty file, where both programs print nothing |
 | `agree()` stops adding to the element count | `0 elements outside the trust store, floor 1000` |
 | `reject()`'s check on openssl's exit status deleted | the probe asserting a BER file as a shared refusal, which is the whole difference between `reject` and `stricter` |

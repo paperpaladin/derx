@@ -1127,6 +1127,30 @@ pass did not reach.
       this is exposure rather than a failure. It is the same shape as the
       registeredID one and it is what makes this item worth more than the
       fuzzer's three to five mutants a run.
+      landed: the long-name column, all 1,336 rows of it. `t/oidgen.py`
+      expands `obj_mac.h` into `oidnames.h`, which is committed rather than
+      built, so a clone needs no openssl headers to compile; the suite
+      regenerates it and requires the two to match, which is where an openssl
+      that has learned a new OID shows up. Every row goes through the same
+      per-row diff the 80 did, 1,336 of them, and all agree. The fuzzer's
+      oidgap count is 0 where it was 3 to 5 per 600.
+      The premise about `objects.txt` not being in the package is true and
+      was the wrong file to want. `apt-cache policy libssl-dev` reports
+      3.5.9-1~deb13u1 installed, and that package ships `obj_mac.h`.
+      Which of openssl's names each printer uses had to be measured per
+      printer rather than taken from the header. `i2a_ASN1_OBJECT` prints the
+      long name falling back to the short one; RFC2253 prints the short name;
+      and the five otherName type-ids openssl has a switch for print literals
+      that are in neither column, `SmtpUTF8Mailbox` against a long name of
+      `Smtp UTF8 Mailbox` and `UPN` against `msUPN`.
+      remains: the short-name column, which `derx.c` still holds by hand for
+      24 attribute types. Generating it means `SN` falling back to `LN`, the
+      mirror of the rule above, and it needs its own oracle: a certificate
+      whose distinguished name carries each attribute type, read back through
+      `-nameopt RFC2253`. The 24 rows here are checked that way already; the
+      other 1,312 OIDs are not, and an OID openssl names and `derx` prints in
+      dotted form inside a DN is the same wrong answer this item just closed
+      on the other column.
       why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the

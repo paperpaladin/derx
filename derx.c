@@ -391,9 +391,25 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
 };
 #define NOID ((int)(sizeof oidtab / sizeof *oidtab))
 
+/* The rest of openssl's long names, generated from obj_mac.h by t/oidgen.py.
+ * 80 hand-typed rows against openssl's 1,336 named OIDs meant that an OID
+ * openssl names and derx printed in dotted form was a WRONG ANSWER and not a
+ * decline, everywhere i2a_ASN1_OBJECT is the oracle: an extension name, an
+ * extended key usage, an access method, a registeredID and the type-id of an
+ * otherName. Nothing in /etc/ssl/certs carries an otherName and the fuzzer
+ * cannot build one, so that last was exposure rather than a failure, which is
+ * the worst state for it to be in. */
+#include "oidnames.h"
+
+/* shortcut: two linear scans, 1,416 strcmp at worst, on a table that is
+ * sorted. The dotted text is built per element anyway, so this is not what a
+ * parse spends its time on; bsearch over oidln is the upgrade path if it ever
+ * is. */
 static const char *oid_ln(const char *dotted) {
 	for (int i = 0; i < NOID; i++)
 		if (strcmp(oidtab[i].dotted, dotted) == 0) return oidtab[i].ln;
+	for (int i = 0; i < NOIDLN; i++)
+		if (strcmp(oidln[i].dotted, dotted) == 0) return oidln[i].ln;
 	return NULL;
 }
 

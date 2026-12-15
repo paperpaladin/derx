@@ -337,26 +337,67 @@ else
 	done
 fi
 
-# The same column read from the other side. `asn1parse` above says openssl
-# names 2.5.4.3 `commonName`; it does not say that the 80 rows here are all
-# of openssl's names, and they are not. `/usr/include/openssl/obj_mac.h`
-# ships with libssl-dev and holds 1,380 OBJ_ definitions, so an OID openssl
-# names and derx prints in dotted form is a wrong answer rather than a
-# decline. t/oidgen.py expands that header and this asserts the rule it
-# applies: every long name in derx.c is the one openssl's header gives, and
-# the gap between the two counts is printed rather than inferred.
+# ---------------------------------------------------------------------------
+# And every row of the generated table beside it. `oidnames.h` holds the long
+# names openssl prints for the OIDs its own header names, 1,336 of them
+# against the 80 typed by hand, and the same per-row diff applies: openssl
+# encodes the dotted value, openssl names it back, derx has to print the same
+# line. A name copied wrongly out of the header fails here, and so does a
+# dotted value whose arc chain was expanded wrongly.
+#
+# The reading is guarded the same two ways, by a count and a floor, because
+# the generated file is where a broken sed would be least visible.
+oidlnrows=$(sed -n 's/^	{ "\([^"]*\)", "[^"]*" },$/\1/p' "$ROOT/oidnames.h")
+oidlnn=$(printf '%s\n' "$oidlnrows" | sed '/^$/d' | wc -l)
+oidlnq=$(grep -c '^	{ "' "$ROOT/oidnames.h")
+if [ "$oidlnn" -ne "$oidlnq" ] || [ "$oidlnn" -lt 1000 ]; then
+	bad 'generated OID table rows read out of oidnames.h' \
+	    "$oidlnn dotted values parsed out of $oidlnq rows, floor 1000" \
+	    'a row the sed cannot read is a row this group does not exercise'
+else
+	ok "generated OID table: $oidlnn rows read out of oidnames.h"
+	for dot in $oidlnrows; do
+		if openssl asn1parse -genstr "OID:$dot" -out "$T/oid.der" \
+		     -noout 2>/dev/null; then
+			agree "generated OID row $dot" "$T/oid.der"
+		else
+			bad "generated OID row $dot" \
+			    'openssl asn1parse -genstr refused to encode it'
+		fi
+	done
+fi
+
+# The two tables read from the other side. The diffs above say openssl names
+# 2.5.4.3 `commonName`; they do not say that these rows are all of openssl's
+# names. `/usr/include/openssl/obj_mac.h` ships with libssl-dev and holds
+# 1,380 OBJ_ definitions, and `oidnames.h` is generated from it by
+# t/oidgen.py, so this is where an openssl that has learned a new OID shows
+# up: regenerating the file is the fix, and leaving it stale is the wrong
+# answer this group exists to prevent. The hand-typed rows are checked by the
+# same rule, since they are consulted first.
 #
 # Not a hard requirement: a clone without libssl-dev has the header missing
-# and openssl's own naming above is unaffected, so this is a skip and the
-# per-row diff is not.
+# and openssl's own naming above is unaffected, so this is a skip where the
+# per-row diffs are not.
 OBJMAC=${OBJMAC:-/usr/include/openssl/obj_mac.h}
 if [ ! -r "$OBJMAC" ]; then
-	skipt 'OID long names against obj_mac.h' \
+	skipt 'oidnames.h is what t/oidgen.py produces' \
+	      "$OBJMAC is not readable; libssl-dev is the package holding it"
+	skipt 'OID long names in derx.c against obj_mac.h' \
 	      "$OBJMAC is not readable; libssl-dev is the package holding it"
 elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err"; then
-	bad 'OID long names against obj_mac.h' \
+	bad 'oidnames.h is what t/oidgen.py produces' \
+	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
+	bad 'OID long names in derx.c against obj_mac.h' \
 	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
 else
+	if cmp -s "$T/oidnames.h" "$ROOT/oidnames.h"; then
+		ok "oidnames.h is what t/oidgen.py produces from $OBJMAC"
+	else
+		bad 'oidnames.h is what t/oidgen.py produces' \
+		    'the committed file and a fresh run of the generator differ:' \
+		    "$(diff "$ROOT/oidnames.h" "$T/oidnames.h" | head -8)"
+	fi
 	sed -n 's/^	{ "\([^"]*\)", "\([^"]*\)" },$/\1 \2/p' "$T/oidnames.h" |
 		sort > "$T/oidgen.pairs"
 	awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
@@ -367,15 +408,15 @@ else
 	comm -23 "$T/oidtab.pairs" "$T/oidgen.pairs" > "$T/oid.wrong"
 	wrong=$(wc -l < "$T/oid.wrong")
 	if [ "$tn" -ne "$oidn" ]; then
-		bad 'OID long names against obj_mac.h' \
+		bad 'OID long names in derx.c against obj_mac.h' \
 		    "$tn name pairs read out of derx.c against $oidn dotted values" \
 		    'a row whose name this sed cannot read is a row not compared'
 	elif [ "$gn" -lt 1000 ]; then
-		bad 'OID long names against obj_mac.h' \
+		bad 'OID long names in derx.c against obj_mac.h' \
 		    "t/oidgen.py produced $gn rows, floor 1000" \
 		    'an expansion that matched almost nothing cannot report a pass'
 	elif [ "$wrong" -ne 0 ]; then
-		bad 'OID long names against obj_mac.h' \
+		bad 'OID long names in derx.c against obj_mac.h' \
 		    "$wrong of $tn rows in derx.c are not the name openssl's header gives:" \
 		    "$(head -8 "$T/oid.wrong")"
 	else
@@ -3465,10 +3506,10 @@ rdfig 'the OID table size PLAN.md argues from' "$oidn" PLAN.md \
 #   the two closing counts   printed after this check runs, and not by ok()
 #
 # A floor on how many lines were checked, because a pattern wide enough to
-# skip everything would otherwise pass. The 110 lines of the block divide as
-# 80 checked, 14 continuation details, 6 elisions, 2 blank, 2 header, 3
+# skip everything would otherwise pass. The 114 lines of the block divide as
+# 83 checked, 14 continuation details, 7 elisions, 2 blank, 2 header, 3
 # printed after this check and 2 closing counts, plus the one refusal count
-# that drifts. The floor is 70, under the 80 by about the size of the largest
+# that drifts. The floor is 70, under the 83 by about the size of the largest
 # group a future edit might legitimately remove.
 #
 # The block's last line is this check's own ok line, which cannot be looked
@@ -3537,9 +3578,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 578 ]; then
+if [ "$_ran" -ne 1916 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 578" \
+	    "$_ran assertions above this line, expected 1916" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

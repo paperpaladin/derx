@@ -16,8 +16,10 @@ Five outcomes, counted apart because merging any two of them hides a defect:
             definition: the contract says openssl's bytes are the spec.
   oidgap    both exited 0 and the only difference is that openssl has a
             name for an OID derx prints in dotted form. A wrong answer, and
-            kept out of the mismatch count only because it is one known
-            missing table (PLAN.md: grow the OID table from objects.txt).
+            kept out of the mismatch count only because it was one known
+            missing table rather than thirty separate bugs. That table is
+            generated from obj_mac.h now and this counter reads 0; it is
+            kept because it is how a new gap would announce itself.
             The test is narrow: every differing line must be an OBJECT line
             identical in every other field, with derx's value purely
             numeric and openssl's not. A different name, or different
