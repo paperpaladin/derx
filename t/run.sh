@@ -3100,13 +3100,24 @@ guard() { # guard NAME ASSERTION ARGS... -- the assertion must report a failure
 	esac
 }
 
-# agree() must notice a differing value. secp192k1 is an OID openssl names
-# and derx prints in dotted form, which is the one disagreement this suite
-# can produce on demand: the missing-name gap the fuzzer counts, as a
-# fixture. Covers the cmp. If the OID table ever grows out of openssl's
-# objects.txt this needs another OID openssl knows and derx does not.
+# agree() must notice a differing value. Covers the cmp.
+#
+# This used to be handed secp192k1, an OID openssl names and derx printed in
+# dotted form, on the grounds that the missing-name gap was the one
+# disagreement the suite could produce on demand. That was a guard resting on
+# a defect: growing the OID table removes the gap and leaves this green
+# forever with the cmp deleted, which is the thing it exists to catch. The
+# difference comes from a stub standing in for derx instead, which nothing
+# derx does can take away.
+cat > "$T/g-stub" <<'STUB'
+#!/bin/sh
+echo '    0:d=0  hl=2 l=   3 prim: OBJECT            :not-the-name'
+STUB
+chmod +x "$T/g-stub"
 openssl asn1parse -genstr OID:1.3.132.0.31 -out "$T/g-name.der" -noout 2>/dev/null
+_saveD=$D; D=$T/g-stub
 guard 'agree fails on a differing OBJECT value' agree 'probe' "$T/g-name.der"
+D=$_saveD
 # And must not read a shared refusal as an agreement. The input is the empty
 # file because it is the only one here that makes the comparison genuinely
 # vacuous: openssl prints "Error in encoding" on stdout for most of what it
