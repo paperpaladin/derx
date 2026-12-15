@@ -431,6 +431,69 @@ else
 	fi
 fi
 
+# And the complement, which is the hole every table check has. A per-row diff
+# can only check the rows that are there; a row that should exist and does
+# not is invisible to it, and that is exactly the state the 80-row table was
+# in for as long as nobody asked. So: every dotted value obj_mac.h defines,
+# less the ones the committed oidnames.h holds, and openssl has to print each
+# of those in dotted form too.
+#
+# The subtraction is against the committed file rather than against the
+# generator's own exclusions, and that distinction was measured. Computed
+# inside t/oidgen.py it compared the generator with itself: deleting
+# secp192k1 from oidnames.h by hand left this check green, because the row
+# was still in the list it subtracted. Done this way the same deletion fails
+# it.
+#
+# 1.3.6.1.5.5.7.1.4 is why the complement is not simply the nameless macros.
+# OBJ_ac_auditEntity has no name, OBJ_ac_auditIdentity has the same arcs and
+# does, and openssl prints `X509v3 Audit Identity` for it. 27 values are left
+# on this openssl and none of them is named.
+#
+# One assertion with its own loop rather than one `agree` each, because the
+# list comes from the machine's header rather than from the committed file,
+# and the assertion total at the bottom of this file is a literal. The two
+# status checks and the line count are agree()'s, inline, for the same
+# reason agree() has them.
+if [ -r "$OBJMAC" ] &&
+   python3 "$ROOT/t/oidgen.py" --dotted "$OBJMAC" | sort > "$T/oidall"; then
+	sed -n 's/^	{ "\([^"]*\)", "[^"]*" },$/\1/p' "$ROOT/oidnames.h" |
+		sort > "$T/oidhave"
+	comm -23 "$T/oidall" "$T/oidhave" > "$T/oidex"
+	exn=$(wc -l < "$T/oidex")
+	exbad=''
+	exn_ok=0
+	while read -r dot; do
+		openssl asn1parse -genstr "OID:$dot" -out "$T/oid.der" \
+			-noout 2>/dev/null || { exbad="openssl will not encode $dot"; break; }
+		"$D" parse "$T/oid.der" > "$T/a.out" 2> "$T/a.err"; _ds=$?
+		keep "$T/a.err"
+		openssl asn1parse -i -in "$T/oid.der" -inform DER > "$T/b.out" 2>/dev/null
+		_os=$?
+		if [ "$_ds" -ne 0 ] || [ "$_os" -ne 0 ]; then
+			exbad="$dot: derx exit $_ds, openssl exit $_os"; break
+		elif [ "$(wc -l < "$T/b.out")" -ne 1 ]; then
+			exbad="$dot: openssl printed $(wc -l < "$T/b.out") lines, not 1"; break
+		elif ! cmp -s "$T/a.out" "$T/b.out"; then
+			exbad="$dot: $(diff "$T/b.out" "$T/a.out" | tr '\n' ' ')"; break
+		fi
+		exn_ok=$((exn_ok + 1))
+	done < "$T/oidex"
+	if [ -n "$exbad" ]; then
+		bad 'no OID openssl names is left out of oidnames.h' "$exbad" \
+		    'a row missing from a table is invisible to a per-row diff'
+	elif [ "$exn_ok" -lt 10 ]; then
+		bad 'no OID openssl names is left out of oidnames.h' \
+		    "$exn_ok of $exn values in the complement compared, floor 10" \
+		    'a list this short means the subtraction matched nothing'
+	else
+		ok "no OID openssl names is left out of oidnames.h ($exn_ok excluded values, every one dotted under openssl too)"
+	fi
+else
+	skipt 'no OID openssl names is left out of oidnames.h' \
+	      "$OBJMAC is not readable; libssl-dev is the package holding it"
+fi
+
 # ===========================================================================
 # 4. generated certificates and keys: real DER from the oracle's own encoder
 # ===========================================================================
@@ -3596,9 +3659,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 1863 ]; then
+if [ "$_ran" -ne 1864 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 1863" \
+	    "$_ran assertions above this line, expected 1864" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

@@ -34,6 +34,8 @@ So the table this emits is right for the fallback and wrong for the five, and
 it is not consulted for the five.
 
 Usage: t/oidgen.py [HEADER] > oidnames.h
+       t/oidgen.py --short [HEADER]    the other column, as text
+       t/oidgen.py --dotted [HEADER]   every dotted value, named or not
 """
 
 import re
@@ -122,13 +124,43 @@ def rows(path, short=False):
     return sorted((d, v[0]) for d, v in by_dotted.items())
 
 
+def dotted_values(path):
+    """Every DER-encodable dotted value obj_mac.h defines, named or not.
+
+    A per-row diff can only check the rows that are there. A row that should
+    exist and does not is invisible to it, which is the shape the whole
+    80-row table was in. t/run.sh subtracts the committed table from this to
+    get the complement and requires openssl to print each of those in dotted
+    form, so a name openssl has and derx has not is a failure whether it was
+    dropped by the rule here or deleted from the file by hand.
+
+    The subtraction is done against the committed file rather than against
+    rows() for exactly that reason: computed here it would compare the
+    generator with itself, and deleting a row from oidnames.h left it green.
+    """
+    sn, ln, obj, nid, order = read(path)
+    out = set()
+    for name in order:
+        a = arcs(obj, name)
+        if len(a) >= 2:
+            out.add('.'.join(str(x) for x in a))
+    return sorted(out)
+
+
 def main(argv):
     argv = argv[1:]
     short = '--short' in argv
     if short:
         argv.remove('--short')
+    every = '--dotted' in argv
+    if every:
+        argv.remove('--dotted')
     path = argv[0] if argv else HEADER
     try:
+        if every:
+            for dotted in dotted_values(path):
+                sys.stdout.write(dotted + "\n")
+            return 0
         table = rows(path, short)
     except OSError as e:
         sys.exit("oidgen: %s" % e)
