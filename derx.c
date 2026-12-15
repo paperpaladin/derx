@@ -271,128 +271,64 @@ static void print_hdr(const Hdr *h, int depth) {
 /* -------------------------------------------------------------------- OIDs */
 
 /*
- * The names openssl prints for the OIDs this project meets. Three columns:
- * the dotted form, the long name asn1parse prints for an OBJECT, and the
- * name X509_NAME_print_ex prints for a relative distinguished name under
- * -nameopt RFC2253, which is openssl's short name where it has one and the
- * long name where it does not.
+ * The name X509_NAME_print_ex prints for an attribute type inside a relative
+ * distinguished name under -nameopt RFC2253. That goes through OBJ_nid2sn, so
+ * it is openssl's SHORT name where it has one and the long name where it does
+ * not, and it is a different column from the one every other printer uses:
+ * 2.5.4.3 is `CN` here and `commonName` in oidnames.h.
  *
  * This table is data I typed, which makes it the weakest thing in the
- * program. Every row is verified by diff, and that sentence was false for 14
- * of them for as long as the verification waited for an input to carry the
- * OID: rsassaPss, ecdsa-with-SHA1, ED448, seven of the extension names and
- * four of the extended key usage purposes appear in nothing under
- * /etc/ssl/certs, nothing openssl's generator emits and no fixture. t/run.sh
- * encodes every row's own dotted value with `openssl asn1parse -genstr` and
- * diffs derx's line against asn1parse's, so a misspelled name fails on its
- * own row, and so does a wrong dotted value, since the name openssl prints
- * belongs to the OID that was encoded rather than the one that was meant.
- * The RDN column is verified against `openssl x509 -nameopt RFC2253
- * -subject`, by a generated certificate carrying all 24 attribute types,
- * which is also where those rows came from: asking openssl, not memory.
+ * program. It is verified against `openssl x509 -nameopt RFC2253 -subject` by
+ * a generated certificate carrying all 24 attribute types, which is also
+ * where the rows came from: asking openssl, not memory. Each dotted value is
+ * encoded by `openssl asn1parse -genstr` and diffed as well, which is what
+ * catches a wrong one, since the name openssl prints belongs to the OID that
+ * was encoded rather than the one that was meant.
  *
- * An OID absent from the table prints in dotted form, which is also what
+ * It used to carry the long names too, 56 more rows of them, and they moved
+ * to the generated oidnames.h below. The 1,312 OIDs openssl names and this
+ * table does not are the remaining half of that: an attribute type openssl
+ * names and derx prints in dotted form inside a DN is the same wrong answer
+ * the long-name column had. No certificate here carries one, which is the
+ * state the otherName exposure was in.
+ *
+ * An OID absent from both tables prints in dotted form, which is also what
  * openssl does for an OID it does not know -- so the two agree there as well,
  * and 1.3.6.1.4.1.311.21.1 in the corpus is a live example of that path.
  * The failure that cannot happen silently is an OID openssl names and we do
  * not: that is a diff, every time, on every certificate containing it.
  */
-static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
+static const struct { const char *dotted, *rdn; } oidtab[] = {
 	/* X.520 attribute types, in the order openssl printed them back */
-	{ "2.5.4.3",  "commonName",             "CN" },
-	{ "2.5.4.10", "organizationName",       "O" },
-	{ "2.5.4.11", "organizationalUnitName", "OU" },
-	{ "2.5.4.6",  "countryName",            "C" },
-	{ "2.5.4.7",  "localityName",           "L" },
-	{ "2.5.4.8",  "stateOrProvinceName",    "ST" },
-	{ "2.5.4.9",  "streetAddress",          "street" },
-	{ "2.5.4.17", "postalCode",             "postalCode" },
-	{ "2.5.4.12", "title",                  "title" },
-	{ "2.5.4.4",  "surname",                "SN" },
-	{ "2.5.4.42", "givenName",              "GN" },
-	{ "2.5.4.43", "initials",               "initials" },
-	{ "2.5.4.15", "businessCategory",       "businessCategory" },
-	{ "2.5.4.5",  "serialNumber",           "serialNumber" },
-	{ "2.5.4.46", "dnQualifier",            "dnQualifier" },
-	{ "2.5.4.65", "pseudonym",              "pseudonym" },
-	{ "2.5.4.97", "organizationIdentifier", "organizationIdentifier" },
-	{ "2.5.4.13", "description",            "description" },
-	{ "2.5.4.41", "name",                   "name" },
-	{ "2.5.4.44", "generationQualifier",    "generationQualifier" },
-	{ "2.5.4.45", "x500UniqueIdentifier",   "x500UniqueIdentifier" },
-	{ "1.2.840.113549.1.9.1",        "emailAddress",    "emailAddress" },
-	{ "0.9.2342.19200300.100.1.25",  "domainComponent", "DC" },
-	{ "0.9.2342.19200300.100.1.1",   "userId",          "UID" },
-
-	/* algorithms */
-	{ "1.2.840.113549.1.1.1",  "rsaEncryption",           NULL },
-	{ "1.2.840.113549.1.1.5",  "sha1WithRSAEncryption",   NULL },
-	{ "1.2.840.113549.1.1.8",  "mgf1",                    NULL },
-	{ "1.2.840.113549.1.1.10", "rsassaPss",               NULL },
-	{ "1.2.840.113549.1.1.11", "sha256WithRSAEncryption", NULL },
-	{ "1.2.840.113549.1.1.12", "sha384WithRSAEncryption", NULL },
-	{ "1.2.840.113549.1.1.13", "sha512WithRSAEncryption", NULL },
-	{ "1.2.840.10045.2.1",     "id-ecPublicKey",          NULL },
-	{ "1.2.840.10045.4.1",     "ecdsa-with-SHA1",         NULL },
-	{ "1.2.840.10045.4.3.2",   "ecdsa-with-SHA256",       NULL },
-	{ "1.2.840.10045.4.3.3",   "ecdsa-with-SHA384",       NULL },
-	{ "1.2.840.10045.4.3.4",   "ecdsa-with-SHA512",       NULL },
-	{ "1.2.840.10045.3.1.7",   "prime256v1",              NULL },
-	{ "1.3.132.0.34",          "secp384r1",               NULL },
-	{ "1.3.132.0.35",          "secp521r1",               NULL },
-	{ "1.3.101.112",           "ED25519",                 NULL },
-	{ "1.3.101.113",           "ED448",                   NULL },
-	{ "2.16.840.1.101.3.4.2.1", "sha256",                 NULL },
-	{ "2.16.840.1.101.3.4.2.2", "sha384",                 NULL },
-	{ "2.16.840.1.101.3.4.2.3", "sha512",                 NULL },
-
-	/* certificate extensions */
-	{ "2.5.29.9",  "X509v3 Subject Directory Attributes", NULL },
-	{ "2.5.29.14", "X509v3 Subject Key Identifier",       NULL },
-	{ "2.5.29.15", "X509v3 Key Usage",                    NULL },
-	{ "2.5.29.16", "X509v3 Private Key Usage Period",     NULL },
-	{ "2.5.29.17", "X509v3 Subject Alternative Name",     NULL },
-	{ "2.5.29.18", "X509v3 Issuer Alternative Name",      NULL },
-	{ "2.5.29.19", "X509v3 Basic Constraints",            NULL },
-	{ "2.5.29.20", "X509v3 CRL Number",                  NULL },
-	{ "2.5.29.21", "X509v3 CRL Reason Code",             NULL },
-	{ "2.5.29.30", "X509v3 Name Constraints",             NULL },
-	{ "2.5.29.31", "X509v3 CRL Distribution Points",      NULL },
-	{ "2.5.29.32", "X509v3 Certificate Policies",         NULL },
-	{ "2.5.29.33", "X509v3 Policy Mappings",              NULL },
-	{ "2.5.29.35", "X509v3 Authority Key Identifier",     NULL },
-	{ "2.5.29.36", "X509v3 Policy Constraints",           NULL },
-	{ "2.5.29.37", "X509v3 Extended Key Usage",           NULL },
-	{ "2.5.29.46", "X509v3 Freshest CRL",                 NULL },
-	{ "2.5.29.54", "X509v3 Inhibit Any Policy",           NULL },
-	{ "2.5.29.32.0", "X509v3 Any Policy",                 NULL },
-	{ "1.3.6.1.5.5.7.2.1", "Policy Qualifier CPS",        NULL },
-	{ "1.3.6.1.5.5.7.2.2", "Policy Qualifier User Notice", NULL },
-	{ "1.3.6.1.5.5.7.1.1", "Authority Information Access", NULL },
-
-	/* access methods, used by the authorityInfoAccess decoder */
-	{ "1.3.6.1.5.5.7.48.1", "OCSP",             NULL },
-	{ "1.3.6.1.5.5.7.48.2", "CA Issuers",       NULL },
-	{ "1.3.6.1.5.5.7.48.3", "AD Time Stamping", NULL },
-	{ "1.3.6.1.5.5.7.48.4", "ad dvcs",          NULL },
-	{ "1.3.6.1.5.5.7.48.5", "CA Repository",    NULL },
-
-	/* extended key usage purposes, used by `derx cert` */
-	{ "1.3.6.1.5.5.7.3.1", "TLS Web Server Authentication", NULL },
-	{ "1.3.6.1.5.5.7.3.2", "TLS Web Client Authentication", NULL },
-	{ "1.3.6.1.5.5.7.3.3", "Code Signing",                  NULL },
-	{ "1.3.6.1.5.5.7.3.4", "E-mail Protection",             NULL },
-	{ "1.3.6.1.5.5.7.3.8", "Time Stamping",                 NULL },
-	{ "1.3.6.1.5.5.7.3.9", "OCSP Signing",                  NULL },
-	{ "2.5.29.37.0",       "Any Extended Key Usage",        NULL },
-
-	{ "2.16.840.1.113730.1.1", "Netscape Cert Type",      NULL },
-	{ "2.23.42.7.0",       "setCext-hashedRoot",          NULL },
+	{ "2.5.4.3",                        "CN" },
+	{ "2.5.4.10",                       "O" },
+	{ "2.5.4.11",                       "OU" },
+	{ "2.5.4.6",                        "C" },
+	{ "2.5.4.7",                        "L" },
+	{ "2.5.4.8",                        "ST" },
+	{ "2.5.4.9",                        "street" },
+	{ "2.5.4.17",                       "postalCode" },
+	{ "2.5.4.12",                       "title" },
+	{ "2.5.4.4",                        "SN" },
+	{ "2.5.4.42",                       "GN" },
+	{ "2.5.4.43",                       "initials" },
+	{ "2.5.4.15",                       "businessCategory" },
+	{ "2.5.4.5",                        "serialNumber" },
+	{ "2.5.4.46",                       "dnQualifier" },
+	{ "2.5.4.65",                       "pseudonym" },
+	{ "2.5.4.97",                       "organizationIdentifier" },
+	{ "2.5.4.13",                       "description" },
+	{ "2.5.4.41",                       "name" },
+	{ "2.5.4.44",                       "generationQualifier" },
+	{ "2.5.4.45",                       "x500UniqueIdentifier" },
+	{ "1.2.840.113549.1.9.1",           "emailAddress" },
+	{ "0.9.2342.19200300.100.1.25",     "DC" },
+	{ "0.9.2342.19200300.100.1.1",      "UID" },
 };
 #define NOID ((int)(sizeof oidtab / sizeof *oidtab))
 
-/* The rest of openssl's long names, generated from obj_mac.h by t/oidgen.py.
- * 80 hand-typed rows against openssl's 1,336 named OIDs meant that an OID
+/* openssl's long names, generated from obj_mac.h by t/oidgen.py. 80
+ * hand-typed rows against openssl's 1,336 named OIDs meant that an OID
  * openssl names and derx printed in dotted form was a WRONG ANSWER and not a
  * decline, everywhere i2a_ASN1_OBJECT is the oracle: an extension name, an
  * extended key usage, an access method, a registeredID and the type-id of an
@@ -401,13 +337,10 @@ static const struct { const char *dotted, *ln, *rdn; } oidtab[] = {
  * the worst state for it to be in. */
 #include "oidnames.h"
 
-/* shortcut: two linear scans, 1,416 strcmp at worst, on a table that is
- * sorted. The dotted text is built per element anyway, so this is not what a
- * parse spends its time on; bsearch over oidln is the upgrade path if it ever
- * is. */
+/* shortcut: a linear scan of 1,336 rows on a table that is sorted. The dotted
+ * text is built per element anyway, so this is not what a parse spends its
+ * time on; bsearch is the upgrade path if it ever is. */
 static const char *oid_ln(const char *dotted) {
-	for (int i = 0; i < NOID; i++)
-		if (strcmp(oidtab[i].dotted, dotted) == 0) return oidtab[i].ln;
 	for (int i = 0; i < NOIDLN; i++)
 		if (strcmp(oidln[i].dotted, dotted) == 0) return oidln[i].ln;
 	return NULL;

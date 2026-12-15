@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **19,195 DER elements** compare identically, of which 9,484 come
+Currently **19,139 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -241,14 +241,14 @@ ok    INTEGER -65535, dropped zero byte
 ok    OCTET STRING 0x7f is not printable
 ok    OID 2.999, not 26.39
 ok    OID arc wider than 64 bits
-ok    OID table: 80 rows read out of derx.c
+ok    OID table: 24 rows read out of derx.c
 ok    OID table row 2.5.4.3
 ...
-ok    OID table row 2.23.42.7.0
+ok    OID table row 0.9.2342.19200300.100.1.1
 ok    generated OID table: 1336 rows read out of oidnames.h
 ok    generated OID row 1.2.840.113549.1.1.11
 ...
-ok    OID long names: 80 rows in derx.c, all of them openssl's own, out of 1336 in obj_mac.h
+ok    OID short names: 24 rows in derx.c, all of them openssl's own, out of 1336 in obj_mac.h
 ok    cert: rsa2048-sha256
 ...
 ok    system trust store: 148 certificates converted to DER
@@ -328,14 +328,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 83 quoted lines, each one this run printed
-ok    README.md: the element total is 19195, the figure this run measured
+ok    README.md: the element total is 19139, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 1916 above this line, the number this file expects
-ok    elements: 9711 from the fixtures, 9484 from the trust store
+ok    assertions: 1860 above this line, the number this file expects
+ok    elements: 9655 from the fixtures, 9484 from the trust store
 
-1918 passed, 0 failed, 0 skipped
-19195 DER elements compared against openssl asn1parse
+1862 passed, 0 failed, 0 skipped
+19139 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of

@@ -311,16 +311,17 @@ stricter 'OID dotted text longer than 512 characters' "$T/x.der"
 # step. Two counts guard the reading, deliberately by different patterns: the
 # rows the sed understood must equal the lines in the block that hold a
 # quoted string, so a row written in another shape cannot be skipped in
-# silence, and 69 is a floor, so an extraction that matched nothing cannot
-# report a pass.
+# silence, and 20 is a floor, so an extraction that matched nothing cannot
+# report a pass. The floor was 70 while this table also held the long names;
+# those are generated now and the 24 attribute types are what is left.
 oidrows=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
           sed -n 's/^	{ *"\([^"]*\)".*/\1/p')
 oidn=$(printf '%s\n' "$oidrows" | sed '/^$/d' | wc -l)
 oidq=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
        grep -c '"')
-if [ "$oidn" -ne "$oidq" ] || [ "$oidn" -lt 70 ]; then
+if [ "$oidn" -ne "$oidq" ] || [ "$oidn" -lt 20 ]; then
 	bad 'OID table rows read out of derx.c' \
-	    "$oidn dotted values parsed out of $oidq rows in the block, floor 70" \
+	    "$oidn dotted values parsed out of $oidq rows in the block, floor 20" \
 	    'a row the sed cannot read is a row this group does not exercise'
 else
 	ok "OID table: $oidn rows read out of derx.c"
@@ -367,28 +368,35 @@ else
 	done
 fi
 
-# The two tables read from the other side. The diffs above say openssl names
+# Both tables read from the other side. The diffs above say openssl names
 # 2.5.4.3 `commonName`; they do not say that these rows are all of openssl's
 # names. `/usr/include/openssl/obj_mac.h` ships with libssl-dev and holds
 # 1,380 OBJ_ definitions, and `oidnames.h` is generated from it by
-# t/oidgen.py, so this is where an openssl that has learned a new OID shows
-# up: regenerating the file is the fix, and leaving it stale is the wrong
-# answer this group exists to prevent. The hand-typed rows are checked by the
-# same rule, since they are consulted first.
+# t/oidgen.py, so the first check here is where an openssl that has learned a
+# new OID shows up: regenerating the file is the fix, and leaving it stale is
+# the wrong answer this group exists to prevent.
 #
-# Not a hard requirement: a clone without libssl-dev has the header missing
-# and openssl's own naming above is unaffected, so this is a skip where the
-# per-row diffs are not.
+# The second is the other column. derx.c holds 24 short names by hand, and
+# `-nameopt RFC2253` below is the oracle for those; this is what would notice
+# one drifting from the header, and it prints the gap, since openssl has a
+# short name for 1,336 OIDs and derx has 24 of them. An attribute type openssl
+# names and derx prints in dotted form inside a DN is the wrong answer the
+# long-name column used to have, and no fixture here carries one.
+#
+# Neither is a hard requirement: a clone without libssl-dev has the header
+# missing and openssl's own naming above is unaffected, so these are skips
+# where the per-row diffs are not.
 OBJMAC=${OBJMAC:-/usr/include/openssl/obj_mac.h}
 if [ ! -r "$OBJMAC" ]; then
 	skipt 'oidnames.h is what t/oidgen.py produces' \
 	      "$OBJMAC is not readable; libssl-dev is the package holding it"
-	skipt 'OID long names in derx.c against obj_mac.h' \
+	skipt 'OID short names in derx.c against obj_mac.h' \
 	      "$OBJMAC is not readable; libssl-dev is the package holding it"
-elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err"; then
+elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err" ||
+     ! python3 "$ROOT/t/oidgen.py" --short "$OBJMAC" > "$T/oidshort" 2>> "$T/g.err"; then
 	bad 'oidnames.h is what t/oidgen.py produces' \
 	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
-	bad 'OID long names in derx.c against obj_mac.h' \
+	bad 'OID short names in derx.c against obj_mac.h' \
 	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
 else
 	if cmp -s "$T/oidnames.h" "$ROOT/oidnames.h"; then
@@ -398,8 +406,7 @@ else
 		    'the committed file and a fresh run of the generator differ:' \
 		    "$(diff "$ROOT/oidnames.h" "$T/oidnames.h" | head -8)"
 	fi
-	sed -n 's/^	{ "\([^"]*\)", "\([^"]*\)" },$/\1 \2/p' "$T/oidnames.h" |
-		sort > "$T/oidgen.pairs"
+	sort "$T/oidshort" > "$T/oidgen.pairs"
 	awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
 		sed -n 's/^	{ *"\([^"]*\)", *"\([^"]*\)".*/\1 \2/p' |
 		sort > "$T/oidtab.pairs"
@@ -408,19 +415,19 @@ else
 	comm -23 "$T/oidtab.pairs" "$T/oidgen.pairs" > "$T/oid.wrong"
 	wrong=$(wc -l < "$T/oid.wrong")
 	if [ "$tn" -ne "$oidn" ]; then
-		bad 'OID long names in derx.c against obj_mac.h' \
+		bad 'OID short names in derx.c against obj_mac.h' \
 		    "$tn name pairs read out of derx.c against $oidn dotted values" \
 		    'a row whose name this sed cannot read is a row not compared'
 	elif [ "$gn" -lt 1000 ]; then
-		bad 'OID long names in derx.c against obj_mac.h' \
+		bad 'OID short names in derx.c against obj_mac.h' \
 		    "t/oidgen.py produced $gn rows, floor 1000" \
 		    'an expansion that matched almost nothing cannot report a pass'
 	elif [ "$wrong" -ne 0 ]; then
-		bad 'OID long names in derx.c against obj_mac.h' \
+		bad 'OID short names in derx.c against obj_mac.h' \
 		    "$wrong of $tn rows in derx.c are not the name openssl's header gives:" \
 		    "$(head -8 "$T/oid.wrong")"
 	else
-		ok "OID long names: $tn rows in derx.c, all of them openssl's own, out of $gn in obj_mac.h"
+		ok "OID short names: $tn rows in derx.c, all of them openssl's own, out of $gn in obj_mac.h"
 	fi
 fi
 
@@ -3467,9 +3474,11 @@ rdfig 'the number of them a run reaches' "$covreach" README.md \
 # entries against 80 rows in derx.c, which is the same staleness the README
 # had and in the file that is supposed to say what to do next: the item's
 # argument is that the table is the most fragile thing here, and the number
-# carrying that argument was eleven rows out of date.
-rdfig 'the OID table size PLAN.md argues from' "$oidn" PLAN.md \
-      's/^      why: \([0-9]*\) hand-typed entries is the most fragile.*/\1/p'
+# carrying that argument was eleven rows out of date. The long names are
+# generated now, so the figure it reads is the short-name column that is
+# still typed, which is what the item's remains: block argues from.
+rdfig 'the hand-typed short-name table size' "$oidn" PLAN.md \
+      's/^      remains: the short-name column. \([0-9]*\) attribute types are hand-typed$/\1/p'
 
 # ===========================================================================
 # 12c. the run README.md quotes
@@ -3578,9 +3587,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 1916 ]; then
+if [ "$_ran" -ne 1860 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 1916" \
+	    "$_ran assertions above this line, expected 1860" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

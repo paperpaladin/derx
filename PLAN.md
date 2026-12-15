@@ -1143,14 +1143,16 @@ pass did not reach.
       and the five otherName type-ids openssl has a switch for print literals
       that are in neither column, `SmtpUTF8Mailbox` against a long name of
       `Smtp UTF8 Mailbox` and `UPN` against `msUPN`.
-      remains: the short-name column, which `derx.c` still holds by hand for
-      24 attribute types. Generating it means `SN` falling back to `LN`, the
-      mirror of the rule above, and it needs its own oracle: a certificate
-      whose distinguished name carries each attribute type, read back through
-      `-nameopt RFC2253`. The 24 rows here are checked that way already; the
-      other 1,312 OIDs are not, and an OID openssl names and `derx` prints in
-      dotted form inside a DN is the same wrong answer this item just closed
-      on the other column.
+      remains: the short-name column. 24 attribute types are hand-typed
+      in `derx.c` and checked against `-nameopt RFC2253` output by a generated
+      certificate carrying all of them, and against `t/oidgen.py --short` by
+      the same rule read off the header. The other 1,312 OIDs openssl has a
+      short name for have no row here, so an attribute type openssl names and
+      `derx` prints in dotted form inside a DN is the same wrong answer this
+      item just closed on the other column. Generating it is the mirror rule,
+      `SN` falling back to `LN`; what it needs is the oracle, a certificate
+      whose distinguished name carries every one of them, and openssl's own
+      -subj parser is what would have to build it.
       why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the
