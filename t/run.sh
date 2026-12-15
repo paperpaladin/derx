@@ -337,6 +337,52 @@ else
 	done
 fi
 
+# The same column read from the other side. `asn1parse` above says openssl
+# names 2.5.4.3 `commonName`; it does not say that the 80 rows here are all
+# of openssl's names, and they are not. `/usr/include/openssl/obj_mac.h`
+# ships with libssl-dev and holds 1,380 OBJ_ definitions, so an OID openssl
+# names and derx prints in dotted form is a wrong answer rather than a
+# decline. t/oidgen.py expands that header and this asserts the rule it
+# applies: every long name in derx.c is the one openssl's header gives, and
+# the gap between the two counts is printed rather than inferred.
+#
+# Not a hard requirement: a clone without libssl-dev has the header missing
+# and openssl's own naming above is unaffected, so this is a skip and the
+# per-row diff is not.
+OBJMAC=${OBJMAC:-/usr/include/openssl/obj_mac.h}
+if [ ! -r "$OBJMAC" ]; then
+	skipt 'OID long names against obj_mac.h' \
+	      "$OBJMAC is not readable; libssl-dev is the package holding it"
+elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err"; then
+	bad 'OID long names against obj_mac.h' \
+	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
+else
+	sed -n 's/^	{ "\([^"]*\)", "\([^"]*\)" },$/\1 \2/p' "$T/oidnames.h" |
+		sort > "$T/oidgen.pairs"
+	awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
+		sed -n 's/^	{ *"\([^"]*\)", *"\([^"]*\)".*/\1 \2/p' |
+		sort > "$T/oidtab.pairs"
+	gn=$(wc -l < "$T/oidgen.pairs")
+	tn=$(wc -l < "$T/oidtab.pairs")
+	comm -23 "$T/oidtab.pairs" "$T/oidgen.pairs" > "$T/oid.wrong"
+	wrong=$(wc -l < "$T/oid.wrong")
+	if [ "$tn" -ne "$oidn" ]; then
+		bad 'OID long names against obj_mac.h' \
+		    "$tn name pairs read out of derx.c against $oidn dotted values" \
+		    'a row whose name this sed cannot read is a row not compared'
+	elif [ "$gn" -lt 1000 ]; then
+		bad 'OID long names against obj_mac.h' \
+		    "t/oidgen.py produced $gn rows, floor 1000" \
+		    'an expansion that matched almost nothing cannot report a pass'
+	elif [ "$wrong" -ne 0 ]; then
+		bad 'OID long names against obj_mac.h' \
+		    "$wrong of $tn rows in derx.c are not the name openssl's header gives:" \
+		    "$(head -8 "$T/oid.wrong")"
+	else
+		ok "OID long names: $tn rows in derx.c, all of them openssl's own, out of $gn in obj_mac.h"
+	fi
+fi
+
 # ===========================================================================
 # 4. generated certificates and keys: real DER from the oracle's own encoder
 # ===========================================================================
@@ -3480,9 +3526,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 577 ]; then
+if [ "$_ran" -ne 578 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 577" \
+	    "$_ran assertions above this line, expected 578" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

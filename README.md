@@ -327,10 +327,10 @@ ok    README.md: 80 quoted lines, each one this run printed
 ok    README.md: the element total is 17859, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 577 above this line, the number this file expects
+ok    assertions: 578 above this line, the number this file expects
 ok    elements: 8375 from the fixtures, 9484 from the trust store
 
-579 passed, 0 failed, 0 skipped
+580 passed, 0 failed, 0 skipped
 17859 DER elements compared against openssl asn1parse
 ```
 
