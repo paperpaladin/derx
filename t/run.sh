@@ -864,6 +864,15 @@ ncdir ext-nc-othfb    2.5.29.30 30:48:A0:25:30:0C:A0:0A:06:03:2A:03:04:A0:03:0C:
 # does not carry over to the other and both need an input.
 ncdir ext-san-othfb  2.5.29.17 30:72:A0:0C:06:03:2A:03:04:A0:05:0C:03:75:40:65:A0:0B:06:03:2A:03:04:A0:04:16:02:69:35:A0:0A:06:03:2A:03:04:A0:03:13:01:70:A0:0A:06:03:2A:03:04:A0:03:02:01:2A:A0:09:06:03:2A:03:04:A0:02:16:00:A0:0E:06:03:2A:03:04:A0:07:0C:05:61:09:62:7F:63:A0:0B:06:03:55:04:06:A0:04:0C:02:47:42:A0:0A:06:03:55:1D:11:A0:03:16:01:7A:82:09:61:2E:65:78:61:6D:70:6C:65
 ncdir ext-san-othnul 2.5.29.17 30:19:A0:0C:06:03:2A:03:04:A0:05:0C:03:61:00:62:82:09:61:2E:65:78:61:6D:70:6C:65
+# The gap the OID table used to leave, as a fixture rather than as a
+# paragraph. Two otherNames and a registeredID whose type-ids openssl names
+# and the 80 hand-typed rows did not: 2.5.4.16 is postalAddress and
+# 0.9.2342.19200300.100.1.3 is rfc822Mailbox, so openssl writes
+# `othername: postalAddress:x` and derx wrote `othername: 2.5.4.16:x`. That
+# was a wrong answer with no witness anywhere in the suite, because nothing
+# in /etc/ssl/certs carries an otherName and the fuzzer cannot build one.
+# Deleting either row from oidnames.h turns this red.
+ncdir ext-san-othname 2.5.29.17 30:2F:A0:0A:06:03:55:04:10:A0:03:0C:01:78:A0:11:06:0A:09:92:26:89:93:F2:2C:64:01:03:A0:03:16:01:79:88:03:55:04:10:82:09:61:2E:65:78:61:6D:70:6C:65
 # An authorityInfoAccess with a single access description, which openssl
 # renders on one line, so this is a value whose own extension takes the
 # multi-line form elsewhere and the one-line form here. The distinction is
@@ -1373,7 +1382,7 @@ for c in rsa2048-sha256 rsa1024-sha1 rsa3072-sha512 ec256-sha256 ec384-sha384 \
          ext-akid-padserial ext-nc-dir ext-crldp-dir ext-crldp-rel \
          ext-crldp-issuer ext-san-rid ext-san-x400 ext-san-edi \
          ext-crldp-edi ext-san-oth ext-crldp-oth ext-crldp-othfb \
-         ext-nc-othfb ext-san-othfb ext-san-othnul pss; do
+         ext-nc-othfb ext-san-othfb ext-san-othnul ext-san-othname pss; do
 	# A fixture openssl's generator refused is two assertions that never
 	# run, and `continue` left nothing behind to say so: the suite simply
 	# reported a smaller number. Counted as skips, so the assertion total
@@ -2307,12 +2316,12 @@ fi
 # make the key usage cases. Nothing outside the repository can move them, so a
 # floor would be weaker than an equality for no gain, and any edit that drops
 # a fixture has to come here and say so.
-fxexp_basicConstraints=59
+fxexp_basicConstraints=60
 fxexp_keyUsage=7
 fxexp_extendedKeyUsage=1
-fxexp_subjectKeyIdentifier=59
-fxexp_authorityKeyIdentifier=54
-fxexp_subjectAltName=12
+fxexp_subjectKeyIdentifier=60
+fxexp_authorityKeyIdentifier=55
+fxexp_subjectAltName=13
 fxexp_inhibitAnyPolicy=1
 fxexp_policyConstraints=3
 fxexp_authorityInfoAccess=2
@@ -3587,9 +3596,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 1860 ]; then
+if [ "$_ran" -ne 1863 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 1860" \
+	    "$_ran assertions above this line, expected 1863" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

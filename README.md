@@ -42,7 +42,7 @@ the value formats are openssl's, down to the trailing blanks on a line with no
 value, so there is no normalisation step in the middle that could be wrong in
 a way that hides a disagreement.
 
-Currently **19,139 DER elements** compare identically, of which 9,484 come
+Currently **19,184 DER elements** compare identically, of which 9,484 come
 from the distinct certificates in `/etc/ssl/certs`, 148 of them on this
 machine. Both of those move with whatever is installed there.
 
@@ -261,12 +261,12 @@ ok    cert fields: version 1 carrying an extension
 ok    cert fields: issuerUniqueID and subjectUniqueID are skipped
 ok    cert fields: 148 certificates, 9 fields and every extension name
 ok    cert extension values: 498 compared, 0 disagreed with openssl
-      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 59
+      basicConstraints         trust store: 148 agree (floor 118), 0 declined, all named  fixtures: 60
       keyUsage                 trust store: 145 agree (floor 118), 0 declined, all named  fixtures: 7
       extendedKeyUsage         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
-      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 59
-      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 54
-      subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 12
+      subjectKeyIdentifier     trust store: 147 agree (floor 118), 0 declined, all named  fixtures: 60
+      authorityKeyIdentifier   trust store:  34 agree (floor 14), 0 declined, all named  fixtures: 55
+      subjectAltName           trust store:   3 agree (floor 1), 0 declined, all named  fixtures: 13
       inhibitAnyPolicy         trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 1
       policyConstraints        trust store:   0 agree (floor 0), 0 declined, all named  fixtures: 3
       authorityInfoAccess      trust store:   1 agree (floor 0), 0 declined, all named  fixtures: 2
@@ -328,14 +328,14 @@ ok    harness: cli fails when exit 2 carries no usage line
 ok    refusals: 2968 logged, each matching exactly one of 70 formats
 ok    refusals: 68 of 70 reached, the rest the written-down set
 ok    README.md: 83 quoted lines, each one this run printed
-ok    README.md: the element total is 19139, the figure this run measured
+ok    README.md: the element total is 19184, the figure this run measured
 ...
 ok    README.md: the number of them a run reaches is 68, the figure this run measured
-ok    assertions: 1860 above this line, the number this file expects
-ok    elements: 9655 from the fixtures, 9484 from the trust store
+ok    assertions: 1863 above this line, the number this file expects
+ok    elements: 9700 from the fixtures, 9484 from the trust store
 
-1862 passed, 0 failed, 0 skipped
-19139 DER elements compared against openssl asn1parse
+1865 passed, 0 failed, 0 skipped
+19184 DER elements compared against openssl asn1parse
 ```
 
 That block is checked rather than pasted. `t/run.sh` reads it back out of
@@ -699,6 +699,10 @@ This is the half of the document that matters.
   affected, which is the worst state for a wrong answer to be in: exposure
   with no witness. `oidnames.h` holds all 1,336 now, generated from
   `obj_mac.h` by `t/oidgen.py`, and each row is driven through both programs.
+  `ext-san-othname` is the witness the gap never had: two otherNames and a
+  registeredID whose type-ids openssl names and the hand-typed table did not,
+  2.5.4.16 as `postalAddress` and 0.9.2342.19200300.100.1.3 as
+  `rfc822Mailbox`. Deleting either row from `oidnames.h` turns it red.
 
   A decline is not a refusal. `derx` still parses the file, still prints the
   extension's name and critical flag, and still agrees with openssl about
