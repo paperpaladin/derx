@@ -291,14 +291,15 @@ stricter 'OID dotted text longer than 512 characters' "$T/x.der"
 # ===========================================================================
 # 3b. every row of the OID name table
 # ===========================================================================
-# The comment above oidtab[] in derx.c said every row of it was verified by
-# diff. That was true of 55 rows. A row is checked only when some input
-# carries the OID, and 14 of the 69 are carried by nothing in /etc/ssl/certs,
-# nothing openssl's generator emits and no hand-built fixture: rsassaPss,
-# ecdsa-with-SHA1, ED448, seven extension names from Subject Directory
-# Attributes to Inhibit Any Policy, and four of the seven extended key usage
-# purposes. Those were typed and never read back, which is the shape a table
-# in a repository has when it is enumerated rather than exercised.
+# The comment above the table in derx.c said every row of it was verified by
+# diff. That was true of 55 of the 80 it then had. A row is checked only when
+# some input carries the OID, and 14 were carried by nothing in
+# /etc/ssl/certs, nothing openssl's generator emits and no hand-built
+# fixture: rsassaPss, ecdsa-with-SHA1, ED448, seven extension names from
+# Subject Directory Attributes to Inhibit Any Policy, and four of the seven
+# extended key usage purposes. Those were typed and never read back, which is
+# the shape a table in a repository has when it is enumerated rather than
+# exercised.
 #
 # So each row supplies its own input. openssl encodes the dotted form with
 # `asn1parse -genstr`, openssl names it back, and derx has to print the same
@@ -306,45 +307,15 @@ stricter 'OID dotted text longer than 512 characters' "$T/x.der"
 # name comes from the OID that was actually encoded, not from the one that
 # was meant.
 #
-# The rows are read out of derx.c rather than copied here, because the table
-# is the thing being exercised and a copy would be a second table to keep in
-# step. Two counts guard the reading, deliberately by different patterns: the
-# rows the sed understood must equal the lines in the block that hold a
-# quoted string, so a row written in another shape cannot be skipped in
-# silence, and 20 is a floor, so an extraction that matched nothing cannot
-# report a pass. The floor was 70 while this table also held the long names;
-# those are generated now and the 24 attribute types are what is left.
-oidrows=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
-          sed -n 's/^	{ *"\([^"]*\)".*/\1/p')
-oidn=$(printf '%s\n' "$oidrows" | sed '/^$/d' | wc -l)
-oidq=$(awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
-       grep -c '"')
-if [ "$oidn" -ne "$oidq" ] || [ "$oidn" -lt 20 ]; then
-	bad 'OID table rows read out of derx.c' \
-	    "$oidn dotted values parsed out of $oidq rows in the block, floor 20" \
-	    'a row the sed cannot read is a row this group does not exercise'
-else
-	ok "OID table: $oidn rows read out of derx.c"
-	for dot in $oidrows; do
-		if openssl asn1parse -genstr "OID:$dot" -out "$T/oid.der" \
-		     -noout 2>/dev/null; then
-			agree "OID table row $dot" "$T/oid.der"
-		else
-			# Not a skip: a dotted value openssl will not encode
-			# is not an OID, whatever the table says.
-			bad "OID table row $dot" \
-			    'openssl asn1parse -genstr refused to encode it'
-		fi
-	done
-fi
-
-# ---------------------------------------------------------------------------
-# And every row of the generated table beside it. `oidnames.h` holds the long
-# names openssl prints for the OIDs its own header names, 1,336 of them
-# against the 80 typed by hand, and the same per-row diff applies: openssl
-# encodes the dotted value, openssl names it back, derx has to print the same
-# line. A name copied wrongly out of the header fails here, and so does a
-# dotted value whose arc chain was expanded wrongly.
+# There is one table now and it is generated, so the group that read 24 rows
+# out of derx.c has gone with them: every one of those rows is in oidnames.h
+# with the same two names, checked by the loop below and by the RFC2253
+# certificates further down.
+#
+# `oidnames.h` holds 1,336 rows against those 80, and the per-row diff is the
+# same: openssl encodes the dotted value, openssl names it back, derx has to
+# print the same line. A name copied wrongly out of the header fails here, and
+# so does a dotted value whose arc chain was expanded wrongly.
 #
 # The reading is guarded the same two ways, by a count and a floor, because
 # the generated file is where a broken sed would be least visible.
@@ -368,67 +339,30 @@ else
 	done
 fi
 
-# Both tables read from the other side. The diffs above say openssl names
+# The table read from the other side. The diffs above say openssl names
 # 2.5.4.3 `commonName`; they do not say that these rows are all of openssl's
 # names. `/usr/include/openssl/obj_mac.h` ships with libssl-dev and holds
 # 1,380 OBJ_ definitions, and `oidnames.h` is generated from it by
-# t/oidgen.py, so the first check here is where an openssl that has learned a
-# new OID shows up: regenerating the file is the fix, and leaving it stale is
-# the wrong answer this group exists to prevent.
+# t/oidgen.py, so this is where an openssl that has learned a new OID shows
+# up: regenerating the file is the fix, and leaving it stale is the wrong
+# answer this group exists to prevent.
 #
-# The second is the other column. derx.c holds 24 short names by hand, and
-# `-nameopt RFC2253` below is the oracle for those; this is what would notice
-# one drifting from the header, and it prints the gap, since openssl has a
-# short name for 1,336 OIDs and derx has 24 of them. An attribute type openssl
-# names and derx prints in dotted form inside a DN is the wrong answer the
-# long-name column used to have, and no fixture here carries one.
-#
-# Neither is a hard requirement: a clone without libssl-dev has the header
-# missing and openssl's own naming above is unaffected, so these are skips
-# where the per-row diffs are not.
+# Not a hard requirement: a clone without libssl-dev has the header missing
+# and openssl's own naming above is unaffected, so this is a skip where the
+# per-row diffs are not.
 OBJMAC=${OBJMAC:-/usr/include/openssl/obj_mac.h}
 if [ ! -r "$OBJMAC" ]; then
 	skipt 'oidnames.h is what t/oidgen.py produces' \
 	      "$OBJMAC is not readable; libssl-dev is the package holding it"
-	skipt 'OID short names in derx.c against obj_mac.h' \
-	      "$OBJMAC is not readable; libssl-dev is the package holding it"
-elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err" ||
-     ! python3 "$ROOT/t/oidgen.py" --short "$OBJMAC" > "$T/oidshort" 2>> "$T/g.err"; then
+elif ! python3 "$ROOT/t/oidgen.py" "$OBJMAC" > "$T/oidnames.h" 2> "$T/g.err"; then
 	bad 'oidnames.h is what t/oidgen.py produces' \
 	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
-	bad 'OID short names in derx.c against obj_mac.h' \
-	    't/oidgen.py could not expand the header' "$(cat "$T/g.err")"
+elif cmp -s "$T/oidnames.h" "$ROOT/oidnames.h"; then
+	ok "oidnames.h is what t/oidgen.py produces from $OBJMAC"
 else
-	if cmp -s "$T/oidnames.h" "$ROOT/oidnames.h"; then
-		ok "oidnames.h is what t/oidgen.py produces from $OBJMAC"
-	else
-		bad 'oidnames.h is what t/oidgen.py produces' \
-		    'the committed file and a fresh run of the generator differ:' \
-		    "$(diff "$ROOT/oidnames.h" "$T/oidnames.h" | head -8)"
-	fi
-	sort "$T/oidshort" > "$T/oidgen.pairs"
-	awk '/^static const struct .* oidtab\[\] = \{/,/^\};/' "$ROOT/derx.c" |
-		sed -n 's/^	{ *"\([^"]*\)", *"\([^"]*\)".*/\1 \2/p' |
-		sort > "$T/oidtab.pairs"
-	gn=$(wc -l < "$T/oidgen.pairs")
-	tn=$(wc -l < "$T/oidtab.pairs")
-	comm -23 "$T/oidtab.pairs" "$T/oidgen.pairs" > "$T/oid.wrong"
-	wrong=$(wc -l < "$T/oid.wrong")
-	if [ "$tn" -ne "$oidn" ]; then
-		bad 'OID short names in derx.c against obj_mac.h' \
-		    "$tn name pairs read out of derx.c against $oidn dotted values" \
-		    'a row whose name this sed cannot read is a row not compared'
-	elif [ "$gn" -lt 1000 ]; then
-		bad 'OID short names in derx.c against obj_mac.h' \
-		    "t/oidgen.py produced $gn rows, floor 1000" \
-		    'an expansion that matched almost nothing cannot report a pass'
-	elif [ "$wrong" -ne 0 ]; then
-		bad 'OID short names in derx.c against obj_mac.h' \
-		    "$wrong of $tn rows in derx.c are not the name openssl's header gives:" \
-		    "$(head -8 "$T/oid.wrong")"
-	else
-		ok "OID short names: $tn rows in derx.c, all of them openssl's own, out of $gn in obj_mac.h"
-	fi
+	bad 'oidnames.h is what t/oidgen.py produces' \
+	    'the committed file and a fresh run of the generator differ:' \
+	    "$(diff "$ROOT/oidnames.h" "$T/oidnames.h" | head -8)"
 fi
 
 # And the complement, which is the hole every table check has. A per-row diff
@@ -3625,12 +3559,12 @@ rdfig 'the number of them a run reaches' "$covreach" README.md \
 # And the one figure in PLAN.md that a run can check. It said 69 hand-typed
 # entries against 80 rows in derx.c, which is the same staleness the README
 # had and in the file that is supposed to say what to do next: the item's
-# argument is that the table is the most fragile thing here, and the number
-# carrying that argument was eleven rows out of date. The long names are
-# generated now, so the figure it reads is the short-name column that is
-# still typed, which is what the item's remains: block argues from.
-rdfig 'the hand-typed short-name table size' "$oidn" PLAN.md \
-      's/^      remains: the short-name column. \([0-9]*\) attribute types are hand-typed$/\1/p'
+# argument was that the table is the most fragile thing here, and the number
+# carrying that argument was eleven rows out of date. There are no hand-typed
+# rows left, so the figure it reads is the size of the generated table, which
+# is what the item's landed: block argues from.
+rdfig 'the generated OID table size' "$oidlnn" PLAN.md \
+      's/^      landed: the long-name column, all \([0-9,]*\) rows of it\..*/\1/p'
 
 # ===========================================================================
 # 12c. the run README.md quotes
@@ -3667,10 +3601,10 @@ rdfig 'the hand-typed short-name table size' "$oidn" PLAN.md \
 #   the two closing counts   printed after this check runs, and not by ok()
 #
 # A floor on how many lines were checked, because a pattern wide enough to
-# skip everything would otherwise pass. The 116 lines of the block divide as
-# 85 checked, 14 continuation details, 7 elisions, 2 blank, 2 header, 3
+# skip everything would otherwise pass. The 112 lines of the block divide as
+# 81 checked, 14 continuation details, 6 elisions, 2 blank, 2 header, 3
 # printed after this check and 2 closing counts, plus the one refusal count
-# that drifts. The floor is 70, under the 85 by about the size of the largest
+# that drifts. The floor is 70, under the 81 by about the size of the largest
 # group a future edit might legitimately remove.
 #
 # The block's last line is this check's own ok line, which cannot be looked
@@ -3739,9 +3673,9 @@ fi
 # agree() quietly stopping counting, which the total cannot, because the
 # trust store's 9,484 would still clear any floor worth setting.
 _ran=$((pass + fail + skip))
-if [ "$_ran" -ne 1871 ]; then
+if [ "$_ran" -ne 1845 ]; then
 	bad 'every assertion this file contains ran' \
-	    "$_ran assertions above this line, expected 1871" \
+	    "$_ran assertions above this line, expected 1845" \
 	    'a group that stopped running is invisible in any other way'
 else
 	ok "assertions: $_ran above this line, the number this file expects"

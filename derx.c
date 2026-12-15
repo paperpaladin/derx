@@ -271,70 +271,30 @@ static void print_hdr(const Hdr *h, int depth) {
 /* -------------------------------------------------------------------- OIDs */
 
 /*
- * The name X509_NAME_print_ex prints for an attribute type inside a relative
- * distinguished name under -nameopt RFC2253. That goes through OBJ_nid2sn, so
- * it is openssl's SHORT name where it has one and the long name where it does
- * not, and it is a different column from the one every other printer uses:
- * 2.5.4.3 is `CN` here and `commonName` in oidnames.h.
+ * The names openssl prints for an OID, generated from its own obj_mac.h by
+ * t/oidgen.py. Two columns, because which name a printer uses depends on the
+ * printer: i2a_ASN1_OBJECT takes the long name falling back to the short one
+ * and OBJ_nid2sn takes the short name falling back to the long one, so
+ * 2.5.4.3 is commonName under asn1parse and CN inside a distinguished name.
  *
- * This table is data I typed, which makes it the weakest thing in the
- * program. It is verified against `openssl x509 -nameopt RFC2253 -subject` by
- * a generated certificate carrying all 24 attribute types, which is also
- * where the rows came from: asking openssl, not memory. Each dotted value is
- * encoded by `openssl asn1parse -genstr` and diffed as well, which is what
- * catches a wrong one, since the name openssl prints belongs to the OID that
- * was encoded rather than the one that was meant.
+ * This was 80 rows I typed, and it was the weakest thing in the program for
+ * exactly as long: openssl names 1,336 OIDs, so an OID openssl named and
+ * derx did not was a wrong answer rather than a decline, in both columns, and
+ * in the short one it was two wrong answers because the hex dump hangs off
+ * the same lookup.
  *
- * It used to carry the long names too, 56 more rows of them, and they moved
- * to the generated oidnames.h below. The 1,312 OIDs openssl names and this
- * table does not are the remaining half of that: an attribute type openssl
- * names and derx prints in dotted form inside a DN is the same wrong answer
- * the long-name column had. No certificate here carries one, which is the
- * state the otherName exposure was in.
- *
- * An OID absent from both tables prints in dotted form, which is also what
+ * An OID absent from the table prints in dotted form, which is also what
  * openssl does for an OID it does not know -- so the two agree there as well,
  * and 1.3.6.1.4.1.311.21.1 in the corpus is a live example of that path.
  * The failure that cannot happen silently is an OID openssl names and we do
  * not: that is a diff, every time, on every certificate containing it.
  */
-static const struct { const char *dotted, *rdn; } oidtab[] = {
-	/* X.520 attribute types, in the order openssl printed them back */
-	{ "2.5.4.3",                        "CN" },
-	{ "2.5.4.10",                       "O" },
-	{ "2.5.4.11",                       "OU" },
-	{ "2.5.4.6",                        "C" },
-	{ "2.5.4.7",                        "L" },
-	{ "2.5.4.8",                        "ST" },
-	{ "2.5.4.9",                        "street" },
-	{ "2.5.4.17",                       "postalCode" },
-	{ "2.5.4.12",                       "title" },
-	{ "2.5.4.4",                        "SN" },
-	{ "2.5.4.42",                       "GN" },
-	{ "2.5.4.43",                       "initials" },
-	{ "2.5.4.15",                       "businessCategory" },
-	{ "2.5.4.5",                        "serialNumber" },
-	{ "2.5.4.46",                       "dnQualifier" },
-	{ "2.5.4.65",                       "pseudonym" },
-	{ "2.5.4.97",                       "organizationIdentifier" },
-	{ "2.5.4.13",                       "description" },
-	{ "2.5.4.41",                       "name" },
-	{ "2.5.4.44",                       "generationQualifier" },
-	{ "2.5.4.45",                       "x500UniqueIdentifier" },
-	{ "1.2.840.113549.1.9.1",           "emailAddress" },
-	{ "0.9.2342.19200300.100.1.25",     "DC" },
-	{ "0.9.2342.19200300.100.1.1",      "UID" },
-};
-#define NOID ((int)(sizeof oidtab / sizeof *oidtab))
 
-/* openssl's long names, generated from obj_mac.h by t/oidgen.py. 80
- * hand-typed rows against openssl's 1,336 named OIDs meant that an OID
- * openssl names and derx printed in dotted form was a WRONG ANSWER and not a
- * decline, everywhere i2a_ASN1_OBJECT is the oracle: an extension name, an
- * extended key usage, an access method, a registeredID and the type-id of an
- * otherName. Nothing in /etc/ssl/certs carries an otherName and the fuzzer
- * cannot build one, so that last was exposure rather than a failure, which is
- * the worst state for it to be in. */
+/* The otherName type-id is the reason this stopped being a hand-typed table.
+ * Nothing in /etc/ssl/certs carries an otherName and the fuzzer cannot build
+ * one, so naming its type-id out of 80 rows was a wrong answer with no
+ * witness anywhere in the suite, which is the worst state for one to be in.
+ * t/run.sh carries the witness now, in ext-san-othname. */
 #include "oidnames.h"
 
 /* shortcut: a linear scan of 1,336 rows on a table that is sorted. The dotted
@@ -357,8 +317,6 @@ static const char *oid_ln(const char *dotted) {
  * name and the wrong value form. The generated table is openssl's whole NID
  * set, so the two conditions are now the same condition. */
 static const char *oid_rdn(const char *dotted) {
-	for (int i = 0; i < NOID; i++)
-		if (strcmp(oidtab[i].dotted, dotted) == 0) return oidtab[i].rdn;
 	for (int i = 0; i < NOIDLN; i++)
 		if (strcmp(oidln[i].dotted, dotted) == 0) return oidln[i].sn;
 	return NULL;
@@ -1510,9 +1468,10 @@ static int edi_render(const Rd *outer, const Hdr *h) {
  * GENERAL_NAME_print write `othername:<unsupported>`.
  *
  * The names are literals in openssl's printers rather than the OID's name in
- * either column of oidtab above, which `obj_mac.h` settles: 1.3.6.1.5.5.7.8.9
- * prints as `SmtpUTF8Mailbox` where its long name is `Smtp UTF8 Mailbox` with
- * two spaces in it, and 1.3.6.1.4.1.311.20.2.3 prints as `UPN` where its
+ * either column of the OID table above, which `obj_mac.h` settles:
+ * 1.3.6.1.5.5.7.8.9 prints as `SmtpUTF8Mailbox` where its long name is
+ * `Smtp UTF8 Mailbox` with two spaces in it, and 1.3.6.1.4.1.311.20.2.3
+ * prints as `UPN` where its
  * names are `msUPN` and `Microsoft User Principal Name`.
  */
 static const struct { const char *dotted, *name; unsigned tag; } othertab[] = {

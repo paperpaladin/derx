@@ -1106,7 +1106,7 @@ pass did not reach.
       why: this is the smallest step that makes `derx` an encoder as well, and
       it has a real external check, not a round trip through our own
       reader. Listed here and not above because it changes what the project is.
-- [ ] Grow the OID table from openssl's `objects.txt` at build time.
+- [x] Grow the OID table from openssl's `objects.txt` at build time.
       measured: the premise that this needs "a file that is not in this
       repository" is true of `objects.txt`, which ships in openssl's source
       and not in its package, and it understates what is on the machine.
@@ -1143,18 +1143,8 @@ pass did not reach.
       and the five otherName type-ids openssl has a switch for print literals
       that are in neither column, `SmtpUTF8Mailbox` against a long name of
       `Smtp UTF8 Mailbox` and `UPN` against `msUPN`.
-      remains: the short-name column. 24 attribute types are hand-typed
-      in `derx.c` and checked against `-nameopt RFC2253` output by a generated
-      certificate carrying all of them, and against `t/oidgen.py --short` by
-      the same rule read off the header. The other 1,312 OIDs openssl has a
-      short name for have no row here, so an attribute type openssl names and
-      `derx` prints in dotted form inside a DN is the same wrong answer this
-      item just closed on the other column. Generating it is the mirror rule,
-      `SN` falling back to `LN`; what it needs is the oracle, a certificate
-      whose distinguished name carries every one of them, and openssl's own
-      -subj parser is what would have to build it.
-      landed: that column, as the third field of `oidnames.h`, with the
-      oracle it needed. `openssl req -x509 -subj` does accept a dotted OID as
+      landed: the short-name column too, the third field of `oidnames.h`,
+      with the oracle it needed. `openssl req -x509 -subj` does accept a dotted OID as
       an attribute type, so six certificates carry 1,329 of the 1,336 between
       them and `-nameopt RFC2253` names them all back. Six rather than one
       because `derx` refuses a name of more than 256 attributes where openssl
@@ -1169,6 +1159,11 @@ pass did not reach.
       the wrong value form on every other attribute type openssl knows. The
       generated table is openssl's whole NID set, so the two conditions are
       the same condition now.
+      landed: the hand-typed table itself is gone. All 24 of its rows were
+      in the generated file with the same two names, and keeping it meant
+      `oid_ln` reading it first, which shadowed the generated rows: planting
+      a wrong name on sha256WithRSAEncryption changed nothing in the per-row
+      diff until the plant moved to a row the old table never had.
       why: 80 hand-typed entries is the most fragile thing in the repository,
       and the failure mode is the suite breaking when a new certificate
       appears. Generating the table from openssl's own data would make the
